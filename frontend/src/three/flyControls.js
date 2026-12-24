@@ -18,6 +18,10 @@ export class FlyControls {
     this.yaw = 0
     this.pitch = 0
     this.velocity = new Vector3()
+    this.direction = new Vector3()
+    this.forward = new Vector3()
+    this.right = new Vector3()
+    window.addEventListener('blur', this.stop)
     this.speed = 24
     this.locked = false
     this.onLockChange = null
@@ -30,10 +34,24 @@ export class FlyControls {
     this.onMouseMove = this.onMouseMove.bind(this)
   }
 
+  stop = () => {
+    this.keys = {}
+    this.sprint = false
+    this.velocity.set(0, 0, 0)
+    this.invalidate?.()
+  }
+
+  get moving() {
+    return this.enabled && (this.velocity.lengthSq() > 0.0001 || Object.values(this.keys).some(Boolean))
+  }
+
   handleLock = () => {
     this.locked = document.pointerLockElement === this.dom
     if (this.locked) document.addEventListener('mousemove', this.onMouseMove)
-    else document.removeEventListener('mousemove', this.onMouseMove)
+    else {
+      this.stop()
+      document.removeEventListener('mousemove', this.onMouseMove)
+    }
     this.onLockChange?.(this.locked)
   }
 
@@ -46,6 +64,7 @@ export class FlyControls {
   }
 
   onMouseMove(e) {
+    this.invalidate?.()
     const s = 0.0022
     this.yaw -= e.movementX * s
     this.pitch -= e.movementY * s
@@ -54,8 +73,9 @@ export class FlyControls {
   }
 
   onKeyDown = (e) => {
-    if (!this.enabled) return
+    if (!this.enabled || e.target?.matches?.('input, textarea, select') || document.querySelector('dialog[open]')) return
     if (KEYMAP[e.code]) {
+      this.invalidate?.()
       this.keys[KEYMAP[e.code]] = true
       e.preventDefault()
     }
@@ -76,9 +96,9 @@ export class FlyControls {
   update(dt) {
     if (!this.enabled) return
     const k = this.keys
-    const dir = new Vector3()
-    const fwd = new Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))
-    const right = new Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw))
+    const dir = this.direction.set(0, 0, 0)
+    const fwd = this.forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))
+    const right = this.right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw))
     if (k.fwd) dir.add(fwd)
     if (k.back) dir.sub(fwd)
     if (k.right) dir.add(right)
@@ -107,6 +127,8 @@ export class FlyControls {
   }
 
   dispose() {
+    window.removeEventListener('blur', this.stop)
+    if (this.locked) this.releaseLock()
     document.removeEventListener('keydown', this.onKeyDown)
     document.removeEventListener('keyup', this.onKeyUp)
     document.removeEventListener('mousemove', this.onMouseMove)

@@ -1,24 +1,17 @@
 export const API_URL =
   import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
+function timedSignal(parent, ms) {
+  const timeout = AbortSignal.timeout(ms);
+  return parent ? AbortSignal.any([parent, timeout]) : timeout;
+}
+
 async function jsonFetch(path, opts = {}, timeoutMs = 8000) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  const signal = timedSignal(opts.signal, timeoutMs);
 
-  try {
-    const res = await fetch(`${API_URL}${path}`, {
-      ...opts,
-      signal: ctrl.signal,
-    });
-
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-
-    return await res.json();
-  } finally {
-    clearTimeout(t);
-  }
+  const res = await fetch(API_URL + path, { ...opts, signal });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
 }
 
 export const api = {
@@ -33,9 +26,9 @@ export const api = {
 
   // Full health payload for truthful UI labels (cpu vs cuda, queue depth).
   // Never throws — returns { up:false } when unreachable.
-  async engineInfo() {
+  async engineInfo(signal) {
     try {
-      const h = await jsonFetch("/api/health", {}, 2500);
+      const h = await jsonFetch("/api/health", { signal }, 2500);
       const eng = h.engine || {};
       return {
         up: true,
@@ -50,7 +43,7 @@ export const api = {
     }
   },
 
-  uploadImage(file, gcps = []) {
+  uploadImage(file, gcps = [], signal) {
     const fd = new FormData();
 
     fd.append("image", file);
@@ -59,7 +52,7 @@ export const api = {
       fd.append(
         "gcps",
         JSON.stringify(
-          gcps.filter((g) => g.lat && g.lon && g.elev)
+          gcps.filter((g) => [g.lat, g.lon, g.elev].every(Number.isFinite))
         )
       );
     }
@@ -68,61 +61,34 @@ export const api = {
       "/api/jobs",
       {
         method: "POST",
+        signal,
         body: fd,
       },
       60000
     );
   },
 
-  getJob(jobId) {
-    return jsonFetch(`/api/jobs/${jobId}`);
+  getJob(jobId, signal) {
+    return jsonFetch(`/api/jobs/${jobId}`, { signal });
   },
 
-  retry(jobId) {
+  retry(jobId, signal) {
     return jsonFetch(
       `/api/jobs/${jobId}/retry`,
-      { method: "POST" },
+      { method: "POST", signal },
       30000
     );
   },
 
-  async getDsmBinary(jobId, timeoutMs = 120000, token = "") {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const res = await fetch(
-        `${API_URL}/api/jobs/${jobId}/dsm.bin${token ? `?token=${encodeURIComponent(token)}` : ""}`,
-        { signal: ctrl.signal }
-      );
-
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
-      const buf = await res.arrayBuffer();
-
-      return new Float32Array(buf);
-    } finally {
-      clearTimeout(t);
-    }
+  async getGrid(jobId, kind, token, signal) {
+    const query = token ? '?token=' + encodeURIComponent(token) : '';
+    const url = API_URL + '/api/jobs/' + jobId + '/' + kind + '.bin' + query;
+    const res = await fetch(url, { signal: timedSignal(signal, 120000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return new Float32Array(await res.arrayBuffer());
   },
 
-  async getTerrainBinary(jobId, timeoutMs = 120000, token = "") {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const res = await fetch(
-        `${API_URL}/api/jobs/${jobId}/terrain.bin${token ? `?token=${encodeURIComponent(token)}` : ""}`,
-        { signal: ctrl.signal },
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return new Float32Array(await res.arrayBuffer());
-    } finally {
-      clearTimeout(t);
-    }
-  },
-
-  validate(jobId, refFile) {
+  validate(jobId, refFile, signal) {
     const fd = new FormData();
 
     fd.append("reference", refFile);
@@ -131,6 +97,7 @@ export const api = {
       `/api/jobs/${jobId}/validate`,
       {
         method: "POST",
+        signal,
         body: fd,
       },
       120000
@@ -144,40 +111,32 @@ export const api = {
 
   // Phase 11: hazard scenarios (plain JSON helper, no FormData).
   async hazardFetch(path, opts = {}, timeout = 30000) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeout);
-    try {
-      const res = await fetch(`${API_URL}${path}`, { ...opts, signal: ctrl.signal });
-      if (!res.ok) {
-        let detail = `HTTP ${res.status}`;
-        try {
-          const body = await res.json();
-          if (body?.detail) detail = body.detail;
-        } catch { /* keep HTTP status */ }
-        throw new Error(detail);
-      }
-      return res.json();
-    } finally {
-      clearTimeout(timer);
+    const signal = timedSignal(opts.signal, timeout);
+    const res = await fetch(API_URL + path, { ...opts, signal });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error(body?.detail || 'HTTP ' + res.status);
     }
+    return res.json();
   },
 
   // Phase 10: map-driven jobs.
-  imageryProviders() {
-    return jsonFetch("/api/imagery/providers");
+  imageryProviders(signal) {
+    return jsonFetch("/api/imagery/providers", { signal });
   },
 
-  imagerySearch(aoi, { provider = "auto", maxCloud = null } = {}) {
+  imagerySearch(aoi, { provider = "auto", maxCloud = null } = {}, signal) {
     const q = new URLSearchParams({
       north: aoi.north, south: aoi.south, east: aoi.east, west: aoi.west,
       provider,
       ...(maxCloud != null ? { max_cloud: maxCloud } : {}),
     });
-    return jsonFetch(`/api/imagery/search?${q.toString()}`, {}, 60000);
+    return jsonFetch(`/api/imagery/search?${q.toString()}`, { signal }, 60000);
   },
 
-  createMapJob({ aoi, provider = "auto", itemId = null, maxCloud = null, quality = "medium" }) {
+  createMapJob({ aoi, provider = "auto", itemId = null, maxCloud = null, quality = "medium" }, signal) {
     return jsonFetch("/api/map-jobs", {
+      signal,
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -199,6 +158,7 @@ export class JobSocket {
   }
 
   connect() {
+    if (this.closedByUser) return;
     const wsUrl = API_URL.replace(/^http/, "ws");
 
     const url =
@@ -236,10 +196,11 @@ export class JobSocket {
   }
 
   fail() {
+    if (this.closedByUser) return;
     if (this.retries < 6) {
       this.retries += 1;
 
-      setTimeout(
+      this.retryTimer = setTimeout(
         () => this.connect(),
         Math.min(500 * 2 ** this.retries, 6000)
       );
@@ -252,6 +213,12 @@ export class JobSocket {
 
   close() {
     this.closedByUser = true;
-    this.ws?.close();
+    clearTimeout(this.retryTimer);
+    if (this.ws) {
+      this.ws.onopen = this.ws.onmessage = this.ws.onclose = this.ws.onerror = null;
+      this.ws.close();
+      this.ws = null;
+    }
+    this.handlers = {};
   }
 }

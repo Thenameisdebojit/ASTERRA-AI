@@ -49,10 +49,10 @@ export function parseLocationInput(text) {
   return q ? { type: 'query', q } : null
 }
 
-export async function searchPlaces(q, limit = 5) {
+export async function searchPlaces(q, limit = 5, signal) {
   const res = await fetch(
     `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=${limit}&q=${encodeURIComponent(q)}`,
-    { headers: { Accept: 'application/json' } },
+    { signal, headers: { Accept: 'application/json' } },
   )
   if (!res.ok) throw new Error(`search failed (HTTP ${res.status})`)
   const arr = await res.json()

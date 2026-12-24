@@ -2,9 +2,10 @@
 import { api as baseApi } from '../api/client'
 
 export const hazardApi = {
-  simulate(jobId, type, parameters, scenarioName) {
+  simulate(jobId, type, parameters, scenarioName, signal) {
     return baseApi.hazardFetch('/api/hazards/simulate', {
       method: 'POST',
+      signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ job_id: jobId, type, parameters, scenario_name: scenarioName }),
     }, 120000)

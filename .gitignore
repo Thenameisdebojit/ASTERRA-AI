@@ -150,6 +150,7 @@ temp/
 *.jpg
 *.jpeg
 *.webp
+!frontend/src/assets/*.webp
 *.gif
 
 # Generated reports

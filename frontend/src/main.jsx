@@ -1,19 +1,19 @@
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import '@fontsource-variable/manrope/index.css'
+import '@fontsource/barlow-condensed/latin-600.css'
+import '@fontsource/barlow-condensed/latin-700.css'
+import '@fontsource/ibm-plex-mono/latin-400.css'
+import '@fontsource/ibm-plex-mono/latin-500.css'
+import '@fontsource/ibm-plex-mono/latin-600.css'
 import './styles/base.css'
 import './styles/asterra.css'
+import './styles/interface.css'
 
-try {
-  const saved = localStorage.getItem('dw-theme')
-  const theme = saved === 'light' ? 'light' : 'dark'
-  document.documentElement.dataset.theme = theme
-  // Keep browser chrome in sync on first paint — previously the meta tag kept
-  // its static value until the first in-app toggle.
-  document
-    .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', theme === 'light' ? '#eae5d6' : '#05090c')
-} catch {
-  document.documentElement.dataset.theme = 'dark'
-}
+import { useApp } from './store/useAppStore'
+
+let theme
+try { theme = localStorage.getItem('dw-theme') } catch { /* private session */ }
+useApp.getState().setTheme(theme)
 
 createRoot(document.getElementById('root')).render(<App />)

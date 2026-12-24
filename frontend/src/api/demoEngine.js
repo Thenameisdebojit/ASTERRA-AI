@@ -1,14 +1,9 @@
 import { useApp } from '../store/useAppStore'
-import { makeSyntheticCity, computeStats } from '../utils/sampleScene'
+import { makeSyntheticCity, computeStats, fromImageBitmap } from '../utils/sampleScene'
 import { fmtInt } from '../utils/inspect'
 import { ClientImageAnalyzer } from '../utils/clientImageAnalysis'
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-function stageClock() {
-  const t0 = performance.now()
-  return () => ((performance.now() - t0) / 1000).toFixed(1)
-}
+import { delay } from './jobSession'
 
 const analyzer = new ClientImageAnalyzer({
   downscale: 256,
@@ -18,82 +13,57 @@ const analyzer = new ClientImageAnalyzer({
   vegetationFactor: 0.8
 })
 
-export async function runDemoPipeline({ file, previewUrl, gcps, hasCRS }) {
+export async function runDemoPipeline({ file, previewUrl, signal }) {
   const { setStage, setJobMeta } = useApp.getState()
-  const field = useApp.getState().fieldRef
-  setJobMeta({ startedAt: performance.now(), demo: true })
-
-  setStage('ingest', 'active', 'reading image · analyzing features')
-  await sleep(400)
-  setStage('ingest', 'done', hasCRS ? 'geo keys found' : 'rDSM mode · client-side analysis')
+  setJobMeta({ startedAt: performance.now(), demo: true, sample: !file })
+  setStage('ingest', 'active', file ? 'reading image' : 'loading sample')
+  await delay(40, signal)
+  setStage('ingest', 'done', file ? 'local image' : 'sample city')
+  setStage('depth', 'active', 'building relative surface')
 
   let scene
-  let analysisResult = null
-
   if (file) {
+    let bitmap
     try {
-      const bmp = await createImageBitmap(file)
-      setStage('depth', 'active', 'analyzing image features · client-side')
-      await sleep(300)
-      
-      // Client-side image analysis - no backend needed
-      analysisResult = await analyzer.analyze(bmp)
-      scene = {
-        heights: analysisResult.heightMap,
-        width: analysisResult.width,
-        height: analysisResult.height,
-        textureSrc: (previewUrl && previewUrl !== 'sample') ? previewUrl : analysisResult.textureCanvas.toDataURL('image/jpeg', 0.92),
-        pyramids: analysisResult.pyramids,
-        landscape: 'auto-detected',
-        masks: analysisResult.masks
-      }
-      setStage('depth', 'active', 'extracting features · edges · colors')
-      await sleep(200)
-      
-      // Stream pyramids to contour field for live preview
-      for (let i = 0; i < scene.pyramids.length; i++) {
-        const pyr = scene.pyramids[i]
-        field?.setRealGrid(pyr.data, pyr.w, pyr.h, (i + 1) / scene.pyramids.length * 0.9)
-        await sleep(150)
-      }
-      
-    } catch (err) {
-      console.warn('Client-side analysis fallback:', err)
+      const { width, height } = useApp.getState().upload.fileInfo || {}
+      const limit = { low: 1024, medium: 2048, high: 4096 }[useApp.getState().tier.resolved]
+      const ratio = Math.min(1, limit / Math.max(width || 1, height || 1))
+      bitmap = await createImageBitmap(file, ratio < 1 ? {
+        resizeWidth: Math.max(1, Math.round(width * ratio)),
+        resizeHeight: Math.max(1, Math.round(height * ratio)),
+      } : {})
+      signal.throwIfAborted()
       try {
-        const bmp = await createImageBitmap(file)
-        const { fromImageBitmap } = await import('../utils/sampleScene')
-        scene = fromImageBitmap(bmp)
-        if (previewUrl && previewUrl !== 'sample') scene.textureSrc = previewUrl
+        const result = await analyzer.analyze(bitmap)
+        scene = {
+          heights: result.heightMap, width: result.width, height: result.height,
+          textureSrc: ratio < 1 ? null : previewUrl,
+          textureCanvas: previewUrl ? null : result.textureCanvas,
+          landscape: 'auto-detected', masks: result.masks,
+        }
       } catch {
-        scene = makeSyntheticCity()
+        scene = fromImageBitmap(bitmap)
       }
+      if (ratio < 1) {
+        const canvas = document.createElement('canvas')
+        canvas.width = bitmap.width
+        canvas.height = bitmap.height
+        canvas.getContext('2d').drawImage(bitmap, 0, 0)
+        scene.textureCanvas = canvas
+        scene.textureSrc = null
+      }
+    } catch (error) {
+      if (signal.aborted) throw error
+      throw new Error('Cannot read this image locally. Use a PNG or JPEG, or connect the engine for TIFF processing.')
+    } finally {
+      bitmap?.close()
     }
-  } else {
-    scene = makeSyntheticCity()
-  }
+  } else scene = makeSyntheticCity()
 
-  const tiles = scene.pyramids.length || 3
-  for (let i = 0; i < Math.min(tiles, 4); i++) {
-    setStage('depth', 'active', `building mesh ${i + 1}/${Math.min(tiles, 4)} · client-side`)
-    const pyr = scene.pyramids[Math.min(i, scene.pyramids.length - 1)]
-    field?.setRealGrid(pyr.data, pyr.w, pyr.h, (i + 1) / Math.min(tiles, 4) * 0.9)
-    await sleep(200)
-  }
-  setStage('depth', 'done', `mesh built · ${fmtInt(scene.heights.length)} vertices`)
-
-  setStage('calibrate', 'active', 'demo scale only · not metric')
-  await sleep(300)
-
-  // Offline demo NEVER produces metric elevations: no depth backbone runs
-  // here, so any affine constants would be fabricated. Label honestly.
-  setStage('calibrate', 'done', hasCRS ? 'demo mode · no metric fit applied' : 'relative scale · no CRS · rDSM mode')
-  const calibNote = 'demo · not metric'
-  field?.setRealGrid(scene.heightMap || scene.heights, scene.width, scene.height, 1)
-
-  setStage('mesh', 'active', 'finalizing mesh · texture mapping')
-  await sleep(400)
-  setStage('mesh', 'done', '3D mesh ready · offline mode')
-
+  signal.throwIfAborted()
+  setStage('depth', 'done', fmtInt(scene.heights.length) + ' samples')
+  setStage('calibrate', 'done', 'relative scale only')
+  setStage('mesh', 'done', 'ready for 3D')
   const stats = computeStats(scene.heights)
   return {
     id: `OFFLINE-${Math.floor(Math.random() * 90000 + 10000)}`,
@@ -101,7 +71,7 @@ export async function runDemoPipeline({ file, previewUrl, gcps, hasCRS }) {
     width: scene.width,
     height: scene.height,
     textureSrc: scene.textureSrc,
-    pyramids: scene.pyramids,
+    sample: !file,
     landscape: scene.landscape,
     masks: scene.masks,
     // No CRS is ever claimed for demo output: heuristic heights have no

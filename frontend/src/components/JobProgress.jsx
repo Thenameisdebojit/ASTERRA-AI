@@ -26,6 +26,7 @@ function elapsedText(startedAt, elapsed) {
 
 export default function JobProgress() {
   const job = useApp((s) => s.job)
+  const dsm = useApp(s => s.dsm)
   const [elapsed, setElapsed] = useState(0)
 
   useEffect(() => {
@@ -35,21 +36,25 @@ export default function JobProgress() {
       typeof job.startedAt === 'number' && Number.isFinite(job.startedAt) && job.startedAt > 0
         ? job.startedAt
         : performance.now()
+    if (job.endedAt || job.error) {
+      if (job.endedAt) setElapsed((job.endedAt - t0) / 1000)
+      return
+    }
     setElapsed(0)
-    const int = setInterval(() => setElapsed(Math.max(0, (performance.now() - t0) / 1000)), 100)
+    const int = setInterval(() => setElapsed(Math.max(0, (performance.now() - t0) / 1000)), 500)
     return () => clearInterval(int)
-  }, [job.startedAt, job.id])
+  }, [job.startedAt, job.id, job.endedAt, job.error])
 
   const fileInfo = useApp.getState().upload.fileInfo
   const mapJob = useApp((s) => s.mapJob)
   const imagery = useApp((s) => s.map.imagery)
   const hasCRS = !!fileInfo?.hasCRS
-  const scaleLabel = hasCRS ? 'ABSOLUTE (DSM)' : 'RELATIVE (rDSM)'
+  const scaleLabel = !job.demo && (hasCRS || mapJob) ? 'Check calibration' : 'Relative (rDSM)'
   // Continuity: the back target follows the path that started this job, and
   // the subject line keeps WHAT is being reconstructed visible.
-  const backTarget = mapJob ? 'map' : 'upload'
+  const backTarget = job.sample ? 'hero' : mapJob ? 'map' : 'upload'
   const sel = imagery?.items?.find((i) => i.item_id === imagery.selectedId) || null
-  let subject = null
+  let subject = job.sample ? 'Sample city' : null
   if (mapJob?.aoi) {
     const m = aoiMetrics(mapJob.aoi.north, mapJob.aoi.south, mapJob.aoi.east, mapJob.aoi.west)
     subject = `${m.centerLat.toFixed(4)}, ${m.centerLon.toFixed(4)} · ${formatArea(m.areaKm2)}${sel?.acquisition_datetime ? ` · ${new Date(sel.acquisition_datetime).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}`
@@ -81,7 +86,7 @@ export default function JobProgress() {
       </div>
       {subject && (
         <p className="mono" style={{ fontSize: 'var(--t-12)', color: 'var(--paper-dim)', letterSpacing: '0.06em', marginBottom: 16 }}>
-          Reconstructing {subject} → Twin next
+          {dsm ? 'Completed' : 'Reconstructing'} {subject}
         </p>
       )}
       <div className="progress-stage">
@@ -95,11 +100,11 @@ export default function JobProgress() {
                 <span className="dot" aria-hidden="true" />
                 <h3>{st.label}</h3>
                 <div className="status mono">{STATUS_WORD[state]}</div>
-                <p className="desc">{st.desc}</p>
+                <p className="desc">{job.demo ? s.sub : st.desc}</p>
                 <div className="bar" aria-hidden="true">
                   <i className={state === 'active' ? 'flow' : ''} />
                 </div>
-                <div className="sub">{state === 'queued' ? '' : s.sub}</div>
+                <div className="sub">{state === 'queued' || job.demo ? '' : s.sub}</div>
               </div>
             )
           })}
@@ -116,6 +121,7 @@ export default function JobProgress() {
             SCALE <b>{scaleLabel}</b>
           </span>
         </div>
+        {dsm && <button className="btn primary" style={{ alignSelf: 'end' }} onClick={() => useApp.getState().setScreen('viewer')}>Open 3D viewer →</button>}
         {textureUrl && (
           <div className="progress-preview">
             <img

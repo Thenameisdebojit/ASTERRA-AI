@@ -1,116 +1,99 @@
+import { useRef } from 'react'
+import { BookOpen, X, Sun, Moon, Terminal } from 'lucide-react'
 import { useApp } from '../store/useAppStore'
 import MissionBar from './MissionBar'
+import mark from '../assets/mark.svg'
 
-const SECTION_LABEL = {
-  workflow: 'Workflow',
-  upload: 'Ingest',
-  map: 'Map',
-  progress: 'Pipeline',
-  viewer: 'Twin',
-}
-
-function Mark({ size }) {
-  return (
-    <span className="asterra-mark" aria-hidden="true">
-      <svg width={size} height={size} viewBox="0 0 18 18" fill="none">
-        <path d="M2 13.5c2.4-1.2 3.6-6 7-6s4.6 4.8 7 4.5" stroke="#4fd9c4" strokeWidth="1.2" />
-        <path d="M2 15.5c3-1 4.4-7.2 7.4-7.2" stroke="#e8a33d" strokeWidth="0.9" />
-        <circle cx="9" cy="9" r="7.4" stroke="rgba(148,196,180,0.5)" strokeWidth="0.8" />
-      </svg>
-    </span>
-  )
-}
-
-function ThemeToggle({ theme, setTheme }) {
-  return (
-    <button
-      className="asterra-theme"
-      onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-      aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
-      title={theme === 'light' ? 'Dark theme' : 'Light theme'}
-    >
-      {theme === 'light' ? (
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-          <path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z" />
-        </svg>
-      ) : (
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-          <circle cx="8" cy="8" r="3.2" />
-          <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6 13 13M13 3l-1.4 1.4M4.4 11.6 3 13" />
-        </svg>
-      )}
-    </button>
-  )
-}
+const BRAND_LETTERS = ['A', 'S', 'T', 'E', 'R', 'R', 'A']
 
 export default function AppShell({ children }) {
-  const screen = useApp((s) => s.screen)
-  const backendUp = useApp((s) => s.backendUp)
-  const backendEngine = useApp((s) => s.backendEngine)
-  const theme = useApp((s) => s.theme)
-  const setTheme = useApp((s) => s.setTheme)
-
-  const engineLabel = !backendEngine
-    ? 'Engine…'
-    : backendEngine.up === false
-      ? 'Engine offline'
-      : backendEngine.device === 'fallback'
-        ? 'Pseudo-depth fallback'
-        : `${String(backendEngine.model || 'Depth backbone').split('/').pop()} · ${String(backendEngine.device || '').toUpperCase()}`
-
-  // Landing keeps the full brand header; every screen inside the application
-  // gets a slim workspace bar instead.
-  if (screen !== 'hero') {
-    const showMission = screen !== 'workflow'
-    return (
-      <div className={`asterra-shell internal${showMission ? ' mission' : ''}`}>
-        <header className="asterra-topbar internal" aria-label="Workspace">
-          <Mark size={18} />
-          <span className="asterra-section">
-            Asterra <span aria-hidden="true">·</span> {SECTION_LABEL[screen] || 'Workspace'}
-          </span>
-          <div className="asterra-status">
-            <span
-              className="asterra-backend"
-              title={backendUp ? `Backend connected — ${engineLabel}` : 'Backend status'}
-            >
-              <span className={`asterra-dot${backendUp === null ? ' warn' : backendUp ? '' : ' off'}`} aria-hidden="true" />
-              {backendUp === null ? 'Connecting…' : backendUp ? 'Backend online' : 'Backend offline'}
-            </span>
-            <ThemeToggle theme={theme} setTheme={setTheme} />
-          </div>
-        </header>
-        {showMission && <MissionBar />}
-
-        <main style={{ position: 'relative', zIndex: 1 }}>{children}</main>
-      </div>
-    )
+  const screen = useApp(s => s.screen)
+  const setScreen = useApp(s => s.setScreen)
+  const backend = useApp(s => s.backendUp)
+  const engine = useApp(s => s.backendEngine)
+  const light = useApp(s => s.theme === 'light')
+  const guide = useRef(null)
+  const mission = !['hero', 'workflow'].includes(screen)
+  const go = target => {
+    useApp.getState().setAssistantOpen(false)
+    setScreen(target)
   }
-
+  const themeLabel = light ? 'Switch to dark theme' : 'Switch to light theme'
+  const openGuide = () => {
+    document.documentElement.classList.add('modal-open')
+    guide.current?.showModal()
+  }
+  const closeGuide = () => {
+    guide.current?.close()
+    document.documentElement.classList.remove('modal-open')
+  }
   return (
-    <div className="asterra-shell">
+    <div className={mission ? 'asterra-shell mission' : 'asterra-shell'}>
       <header className="asterra-topbar">
-        <div className="asterra-brand" aria-label="ASTERRA DepthWizard">
-          <Mark size={24} />
-          <span className="asterra-word">
-            Asterra
-            <small>DepthWizard</small>
+        <button className="brand" onClick={() => go('hero')} aria-label="ASTERRA home">
+          <span className="brand-emblem" aria-hidden="true">
+            <img src={mark} alt="" />
           </span>
-        </div>
-
-        <div className="asterra-status">
+          <span className="brand-word" aria-label="ASTERRA">
+            {BRAND_LETTERS.map((ch, idx) => (
+              <span
+                key={idx}
+                className="brand-char"
+                style={{ '--char-i': idx }}
+                aria-hidden="true"
+              >
+                {ch}
+              </span>
+            ))}
+          </span>
+          <i className="brand-pulse" aria-hidden="true" />
+        </button>
+        <nav aria-label="Main navigation">
+          <button aria-current={screen === 'hero' ? 'page' : undefined} onClick={() => go('hero')}>Overview</button>
+          <button aria-current={screen !== 'hero' ? 'page' : undefined} onClick={() => go('workflow')}>Workflows</button>
+          <button onClick={openGuide}>Field guide</button>
+        </nav>
+        <div className="utilities">
           <span
-            className="asterra-backend"
-            title={backendUp ? `Backend connected — ${engineLabel}` : 'Backend status'}
+            className="connection"
+            title={
+              backend === null
+                ? 'Checking the processing service'
+                : backend
+                  ? engine?.device === 'fallback'
+                    ? 'Pseudo-depth fallback'
+                    : engine?.device || 'Backend connected'
+                  : 'Processing service unavailable. Local demos are available.'
+            }
           >
-            <span className={`asterra-dot${backendUp === null ? ' warn' : backendUp ? '' : ' off'}`} aria-hidden="true" />
-            {backendUp === null ? 'Connecting…' : backendUp ? 'Backend online' : 'Backend offline'}
+            <i className={backend ? 'online' : ''} />
+            {backend === null ? 'Syncing' : backend ? 'Engine online' : 'Local mode'}
           </span>
-          <ThemeToggle theme={theme} setTheme={setTheme} />
+          <button className="theme" title={themeLabel} aria-label={themeLabel} onClick={() => useApp.getState().setTheme(light ? 'dark' : 'light')}>
+            {light ? <Moon size={17} strokeWidth={1.7} /> : <Sun size={17} strokeWidth={1.7} />}
+          </button>
+          <button className="ask" onClick={() => useApp.getState().setAssistantOpen(true)} aria-label="Open field assistant">
+            <Terminal size={14} strokeWidth={1.8} /><span>Assistant</span>
+          </button>
         </div>
       </header>
-
-      <main style={{ position: 'relative', zIndex: 1 }}>{children}</main>
+      {mission && <MissionBar />}
+      <main className="app-content">{children}</main>
+      <dialog
+        ref={guide}
+        className="field-guide"
+        aria-labelledby="guide-title"
+        onClose={() => document.documentElement.classList.remove('modal-open')}
+      >
+        <button aria-label="Close guide" onClick={closeGuide}><X size={18} /></button>
+        <h2 id="guide-title"><BookOpen size={20} strokeWidth={1.6} /> Flight Manual</h2>
+        <h3>01 // Source acquisition</h3>
+        <p>Draw a bounding box on the orbital map and select a satellite scene, or ingest an overhead PNG, JPEG, or GeoTIFF. Map reconstruction requires the processing service.</p>
+        <h3>02 // Vertical calibration</h3>
+        <p>Georeferenced imagery is scale-anchored against reference DEM terrain (SRTM / AW3D30 / GLO-30) or at least three ground control points. Non-georeferenced inputs produce relative surfaces without metric scale. Local demos use client-derived heights.</p>
+        <h3>03 // 3D telemetry &amp; flight</h3>
+        <p>Drag to orbit and scroll to zoom. Engage Fly mode and click terrain to steer using WASD + Q/E altitude controls. Press Esc to release the pointer or ? to inspect keyboard commands.</p>
+      </dialog>
     </div>
   )
 }

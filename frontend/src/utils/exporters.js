@@ -112,9 +112,12 @@ export async function buildGLB(heights, w, h, zScale = 1, textureSource = null) 
   const mesh = new THREE.Mesh(geo, mat)
 
   const exporter = new GLTFExporter()
-  const buffer = await exporter.parseAsync(mesh, { binary: true })
-  geo.dispose()
-  mat.dispose()
-  map?.dispose()
-  return new Blob([buffer], { type: 'model/gltf-binary' })
+  try {
+    const buffer = await exporter.parseAsync(mesh, { binary: true })
+    return new Blob([buffer], { type: 'model/gltf-binary' })
+  } finally {
+    geo.dispose()
+    mat.dispose()
+    map?.dispose()
+  }
 }

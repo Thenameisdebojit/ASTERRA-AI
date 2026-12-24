@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react'
+import { UploadCloud, FileImage } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../store/useAppStore'
 import { inspectFile, fmtBytes } from '../utils/inspect'
 import { startJob } from '../api/startJob'
@@ -21,11 +22,14 @@ export default function Uploader() {
   const updateGcp = useApp((s) => s.updateGcp)
   const removeGcp = useApp((s) => s.removeGcp)
   const setScreen = useApp((s) => s.setScreen)
+  const [inspecting, setInspecting] = useState(false)
   const [drag, setDrag] = useState(false)
   const [showGcp, setShowGcp] = useState(false)
   const [dismissed, setDismissed] = useState(false)
   const inputRef = useRef(null)
 
+  const request = useRef(0)
+  useEffect(() => () => { request.current++ }, [])
   const info = upload.fileInfo
   const hasFile = !!info
   const geo = info?.hasCRS
@@ -36,17 +40,20 @@ export default function Uploader() {
   // GCPs onto CRS-tagged rasters.
   const gcpReady = geo || dismissed
 
-  const accept = async (file, cx, cy) => {
+  const accept = async (file) => {
     if (!file) return
     setDismissed(false)
     setShowGcp(false)
-    useApp.getState().fieldRef?.triggerLift(cx ?? window.innerWidth / 3, cy ?? window.innerHeight / 2)
+    setInspecting(true)
+    const id = ++request.current
     const parsed = await inspectFile(file)
+    if (request.current !== id) return
+    setInspecting(false)
     setUploaderFile(parsed, parsed.kind === 'TIFF' ? null : URL.createObjectURL(file), file)
   }
 
   const begin = () => {
-    if (!hasFile) return
+    if (!hasFile || inspecting) return
     if (!gcpReady) return
     startJob({ fileInfo: info, previewUrl: upload.previewUrl })
   }
@@ -55,8 +62,8 @@ export default function Uploader() {
     <section className="screen">
       <div className="screen-head">
         <span className="step">01</span>
-        <h2>Ingest</h2>
-        <button className="back-link" onClick={() => setScreen('hero')}>
+        <h2>Upload imagery</h2>
+        <button className="back-link" onClick={() => setScreen('workflow')}>
           ← back
         </button>
       </div>
@@ -67,8 +74,12 @@ export default function Uploader() {
             role="button"
             tabIndex={0}
             aria-label="Image drop zone. Drop or click to browse."
-            onClick={() => !upload.previewUrl && inputRef.current?.click()}
-            onKeyDown={(e) => e.key === 'Enter' && inputRef.current?.click()}
+            onClick={() => inputRef.current?.click()}
+            onKeyDown={e => {
+              if (e.key !== 'Enter' && e.key !== ' ') return
+              e.preventDefault()
+              inputRef.current?.click()
+            }}
             onDragOver={(e) => {
               e.preventDefault()
               setDrag(true)
@@ -77,15 +88,15 @@ export default function Uploader() {
             onDrop={(e) => {
               e.preventDefault()
               setDrag(false)
-              accept(e.dataTransfer.files?.[0], e.clientX, e.clientY)
+              accept(e.dataTransfer.files?.[0])
             }}
           >
             {upload.previewUrl && upload.previewUrl !== 'sample' && (
-              <img src={upload.previewUrl} alt="Uploaded aerial image preview" className="preview" />
+              <img decoding="async" src={upload.previewUrl} alt="Uploaded aerial image preview" className="preview" />
             )}
             {(!upload.previewUrl || upload.previewUrl === 'sample') && (
               <>
-                <span className="dz-label">{!hasFile ? 'Drop an overhead image here' : upload.previewUrl === 'sample' ? 'Sample scene loaded' : 'TIFF staged — browsers cannot preview TIFF; backend view appears during processing'}</span>
+                <UploadCloud size={42} color="var(--signal)" strokeWidth={1.4} /><span className="dz-label">{!hasFile ? 'Drop an overhead image or click to browse' : upload.previewUrl === 'sample' ? 'Sample scene loaded' : 'TIFF staged — browsers cannot preview TIFF; backend view appears during processing'}</span>
                 <span className="dz-formats">PNG · JPG · TIFF · GEOTIFF</span>
               </>
             )}
@@ -95,14 +106,18 @@ export default function Uploader() {
             type="file"
             accept="image/png,image/jpeg,image/tiff,.tif,.tiff"
             className="sr-only"
-            onChange={(e) => accept(e.target.files?.[0])}
+            onChange={e => { accept(e.target.files?.[0]); e.target.value = '' }}
           />
         </div>
 
         <div>
           {!hasFile && (
-            <p className="empty-note">File metadata will appear here the moment an image is dropped — dimensions,
-            format and georeferencing are parsed locally before anything is sent.</p>
+            <div className="upload-help">
+              <h3><FileImage size={21} /> Image details</h3>
+              <p>Choose a file to see its size, dimensions and coordinate reference system. This check runs locally.</p>
+              <h4>For calibrated heights</h4>
+              <p>Use a georeferenced GeoTIFF. Standard images produce a relative surface.</p>
+            </div>
           )}
           {hasFile && (
             <>
@@ -225,14 +240,14 @@ export default function Uploader() {
       <div className="upload-footer">
         <button
           className="btn primary"
-          disabled={!hasFile || !gcpReady}
+          disabled={!hasFile || !gcpReady || inspecting}
           onClick={begin}
           title={!gcpReady ? 'Choose Generate Relative Surface above — metric calibration needs a georeferenced image' : undefined}
         >
-          Begin processing →
+          {inspecting ? 'Reading image…' : 'Begin processing →'}
         </button>
         <span className="mono" style={{ fontSize: 'var(--t-12)', color: 'var(--paper-dim)', letterSpacing: '0.08em' }}>
-          depth inference runs on the connected backend when available, otherwise fully offline in demo mode
+          Processing uses the connected engine when available. Local mode produces a demo surface.
         </span>
       </div>
     </section>

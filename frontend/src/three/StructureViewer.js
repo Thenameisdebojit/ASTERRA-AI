@@ -1,3 +1,4 @@
+import { attachRenderLoop } from './renderLoop'
 /**
  * Phase 9: GLB structure viewer — loads model.glb (TERRAIN + BUILDING_* groups)
  * as the canonical structure-aware scene. GLB geometry is Y-up and metric;
@@ -28,8 +29,26 @@ export const LAYER_LABELS = {
   SEGMENTATION: 'Segmentation diagnostics',
 }
 
+function releaseModel(root) {
+  const resources = new Set()
+  root?.traverse(object => {
+    if (object.geometry) resources.add(object.geometry)
+    const materials = Array.isArray(object.material) ? object.material : [object.material]
+    for (const material of materials) {
+      if (!material) continue
+      resources.add(material)
+      for (const value of Object.values(material)) if (value?.isTexture) resources.add(value)
+    }
+  })
+  for (const resource of resources) {
+    resource.dispose()
+    if (resource.isTexture) resource.image?.close?.()
+  }
+}
+
 export class StructureViewer {
   constructor(container, opts = {}) {
+    this.tier = opts.tier
     this.container = container
     this.onPick = opts.onPick || (() => {})
     this.onLoad = opts.onLoad || (() => {})
@@ -54,19 +73,19 @@ export class StructureViewer {
     this.tour = null
     this.onTourChange = opts.onTourChange || (() => {})
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    this.renderer = new THREE.WebGLRenderer({ antialias: opts.caps.dprCap > 1 })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, opts.caps.dprCap))
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.12
-    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.enabled = opts.caps.shadows
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.domElement.className = 'main struct'
     container.appendChild(this.renderer.domElement)
 
     this.scene = new THREE.Scene()
-    this.scene.background = new THREE.Color('#11150f')
-    this.scene.fog = new THREE.Fog('#11150f', 500, 4000)
+    this.scene.background = new THREE.Color('#081627')
+    this.scene.fog = new THREE.Fog('#081627', 500, 4000)
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100000)
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement)
     this.orbit.enableDamping = true
@@ -75,7 +94,7 @@ export class StructureViewer {
 
     this.scene.add(new THREE.HemisphereLight(0xe6ecdd, 0x1a241e, 1.05))
     this.sun = new THREE.DirectionalLight(0xffe7c4, 2.2)
-    this.sun.castShadow = true
+    this.sun.castShadow = opts.caps.shadows
     this.sun.shadow.mapSize.set(1024, 1024)
     this.sun.shadow.bias = -0.00035
     this.sun.shadow.normalBias = 0.04
@@ -87,18 +106,20 @@ export class StructureViewer {
     this.root = null
     this.groups = {}
     this.downInfo = null
+    this.listeners = new AbortController()
     this.ro = new ResizeObserver(() => this._resize())
     this.ro.observe(container)
     this._resize()
 
     this.renderer.domElement.addEventListener('pointerdown', (e) => {
       this.downInfo = { x: e.clientX, y: e.clientY }
-    })
-    this.renderer.domElement.addEventListener('pointerup', (e) => this._pick(e))
-    this._loop()
+    }, { signal: this.listeners.signal })
+    this.renderer.domElement.addEventListener('pointerup', (e) => this._pick(e), { signal: this.listeners.signal })
+    attachRenderLoop(this, opts.adaptive)
   }
 
   _resize() {
+    this.invalidate?.()
     if (this.disposed) return
     const w = this.container.clientWidth || 1
     const h = this.container.clientHeight || 1
@@ -108,11 +129,18 @@ export class StructureViewer {
   }
 
   load(url, onDone) {
-    new GLTFLoader().load(
-      url,
-      (gltf) => {
-        if (this.disposed) return
+    const loader = new GLTFLoader()
+    fetch(url, { signal: this.listeners.signal })
+      .then(response => {
+        if (!response.ok) throw new Error('HTTP ' + response.status)
+        return response.arrayBuffer()
+      })
+      .then(buffer => loader.parseAsync(buffer, new URL('.', url).href))
+      .then(gltf => {
+        if (this.disposed) return releaseModel(gltf.scene)
+        this.invalidate()
         if (this.root) {
+          releaseModel(this.root)
           this.scene.remove(this.root)
           this.root = null
         }
@@ -182,13 +210,12 @@ export class StructureViewer {
         this.camera.lookAt(center)
         this.onLoad({ ok: true, groups: this.layerNames(), radius: sphere.radius, displayScale: this.displayScale, meshExtent: { width: this.meshW, height: this.meshH, resolution: [this.meshSx, this.meshSy] } })
         onDone?.(null)
-      },
-      undefined,
-      (err) => {
+      })
+      .catch(err => {
+        if (this.disposed) return
         this.onLoad({ ok: false, error: String(err?.message || err) })
         onDone?.(err)
-      },
-    )
+      })
   }
 
   layerNames() {
@@ -198,12 +225,15 @@ export class StructureViewer {
   }
 
   setLayerVisible(group, visible) {
+    this.invalidate?.()
     for (const o of this.groups[group] || []) o.visible = visible
   }
 
   setDisplayScale(value) {
+    this.invalidate?.()
     const scale = Number(value)
     if (!Number.isFinite(scale) || scale <= 0) return
+    if (this.displayScale === scale) return
     this.displayScale = scale
     if (!this.root) return
     this._applyDisplayScale()
@@ -310,6 +340,7 @@ export class StructureViewer {
   }
 
   startTour(speed = 1) {
+    this.invalidate?.()
     if (!this.root) return
     this.stopTour(true)
     this.tour = { angle: Math.atan2(this.camera.position.x - this.orbit.target.x, this.camera.position.z - this.orbit.target.z), speed, paused: false }
@@ -318,7 +349,7 @@ export class StructureViewer {
   }
 
   pauseTour() { if (this.tour) { this.tour.paused = true; this.onTourChange(true) } }
-  resumeTour() { if (this.tour) { this.tour.paused = false; this.onTourChange(true) } }
+  resumeTour() { this.invalidate(); if (this.tour) { this.tour.paused = false; this.onTourChange(true) } }
   stopTour(silent = false) {
     if (!this.tour) return
     this.tour = null
@@ -328,13 +359,14 @@ export class StructureViewer {
   setTourSpeed(speed) { if (this.tour) this.tour.speed = speed }
 
   setTheme(name) {
-    const color = name === 'light' ? '#dfe3d2' : '#11150f'
+    this.invalidate?.()
+    const color = name === 'light' ? '#e3eef9' : '#081627'
     this.scene.background = new THREE.Color(color)
     if (this.scene.fog) this.scene.fog.color.set(color)
   }
   setColorMode() {}
   setSlopeView() {}
-  setHillshade(on) { if (this.sun) this.sun.intensity = on ? 2.2 : 1.1 }
+  setHillshade(on) { this.invalidate(); if (this.sun) this.sun.intensity = on ? 2.2 : 1.1 }
   clearMeasure() {}
 
   _fitCamera() {
@@ -388,11 +420,9 @@ export class StructureViewer {
     return this.renderer.domElement.toDataURL('image/png')
   }
 
-  _loop() {
-    if (this.disposed) return
-    requestAnimationFrame(() => this._loop())
+  draw(dt) {
     if (this.tour && !this.tour.paused && this.root) {
-      this.tour.angle += 0.14 * (this.tour.speed || 1) * 0.016
+      this.tour.angle += 0.14 * (this.tour.speed || 1) * dt
       const radius = Math.max(this.R * 0.62, 20)
       const x = this.orbit.target.x + Math.sin(this.tour.angle) * radius
       const z = this.orbit.target.z + Math.cos(this.tour.angle) * radius
@@ -406,16 +436,14 @@ export class StructureViewer {
 
   dispose() {
     this.disposed = true
+    this.stopRendering()
+    this.listeners.abort()
+    this.sun.shadow.dispose()
     this.ro.disconnect()
-    this.root?.traverse((o) => {
-      if (!o.isMesh) return
-      o.geometry?.dispose()
-      const m = o.material
-      if (Array.isArray(m)) m.forEach((x) => x.dispose?.())
-      else m?.dispose?.()
-      m?.map?.dispose?.()
-    })
+    this.orbit.dispose()
+    releaseModel(this.root)
     this.renderer.dispose()
-    this.container.innerHTML = ''
+    this.renderer.forceContextLoss()
+    this.renderer.domElement.remove()
   }
 }

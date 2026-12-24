@@ -42,7 +42,6 @@ export function useHazardScene() {
     if (!viewerApi || !dsm) return
     const ctrl = new HazardLayers(viewerApi)
     ctrlRef.current = ctrl
-    ctrl.setStorm?.(useApp.getState().hazard.storm)
     return () => { ctrl.dispose(); ctrlRef.current = null }
   }, [viewerApi, dsm?.id])
 
@@ -73,7 +72,7 @@ export function useHazardScene() {
     ctrl.setT(animT)
     if (heights) focusFor(result, ctrl, heights)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result])
+  }, [result, viewerApi])
 
   useEffect(() => {
     const ctrl = ctrlRef.current
@@ -83,16 +82,16 @@ export function useHazardScene() {
 
   useEffect(() => {
     if (!result) ctrlRef.current?.clear()
-  }, [result])
+  }, [result, viewerApi])
   useEffect(() => { ctrlRef.current?.setGroupVisible(showSimulated) }, [showSimulated])
   useEffect(() => { ctrlRef.current?.setT(animT) }, [animT])
-  useEffect(() => { ctrlRef.current?.setStorm?.(storm) }, [storm])
+  useEffect(() => { ctrlRef.current?.setStorm?.(storm) }, [storm, viewerApi, result])
   useEffect(() => {
     const ctrl = ctrlRef.current
     if (!ctrl) return
     if (quake) ctrl.startQuake?.({ intensity: quake.intensity ?? 0.6, aftershocks: quake.aftershocks !== false })
     else ctrl.stopQuake?.()
-  }, [quake])
+  }, [quake, viewerApi])
   useEffect(() => {
     const ctrl = ctrlRef.current
     if (!ctrl) return
@@ -101,7 +100,7 @@ export function useHazardScene() {
       // No simulation context left — drop any orphan route overlays.
       ctrl.showEvacuation(null)
     }
-  }, [evac])
+  }, [evac, viewerApi])
 
   return ctrlRef
 }

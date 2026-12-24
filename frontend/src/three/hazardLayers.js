@@ -41,7 +41,7 @@ export class HazardLayers {
     this.kind = null
     this._raf = 0
     this._bob = 0
-    this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+    this.reducedMotion = (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
   }
 
   mapping() {
@@ -221,7 +221,7 @@ export class HazardLayers {
 
   _startWaterAmbient() {
     this._stopWaterAmbient()
-    if (this.reducedMotion || this.disposed) return
+    if (this.v.tier === 'low' || this.reducedMotion || this.disposed) return
     if (!this.layers.water || !this._waterBase) return
     const t0 = performance.now()
     const tick = () => {
@@ -229,8 +229,9 @@ export class HazardLayers {
         this._waterRaf = 0
         return
       }
-      if (!document.hidden && this.layers.water.visible !== false) {
+      if (!document.hidden && this.group.visible && this.layers.water.visible !== false) {
         this._waterWave((performance.now() - t0) / 1000)
+        this.v.invalidate?.()
       }
       this._waterRaf = requestAnimationFrame(tick)
     }
@@ -244,6 +245,7 @@ export class HazardLayers {
 
   // ---- storm: rain + haze + dimmed light (pure visualization state) ----
   setStorm(on) {
+    this.v.invalidate?.()
     this.storm = !!on
     const v = this.v
     if (on && !this.layers.rain) {
@@ -310,6 +312,7 @@ export class HazardLayers {
         }
         rain.geometry.attributes.position.needsUpdate = true
       }
+      this.v.invalidate?.()
       this._stormRaf = requestAnimationFrame(tick)
     }
     this._stormRaf = requestAnimationFrame(tick)
@@ -330,7 +333,7 @@ export class HazardLayers {
     const R = v.R || 200
     // Peak camera offset stays tiny relative to scene size: readable, never nauseating.
     const peak = Math.max(0.2, R * 0.004) * Math.min(1, Math.max(0.1, intensity))
-    const dustN = this.reducedMotion ? 0 : 220
+    const dustN = this.v.tier === 'low' ? 50 : 220
     let dust = null
     if (dustN > 0) {
       try {
@@ -387,6 +390,7 @@ export class HazardLayers {
         this.stopQuake()
         return
       }
+      this.v.invalidate?.()
       this._quakeRaf = requestAnimationFrame(tick)
     }
     this._quakeRaf = requestAnimationFrame(tick)
@@ -438,6 +442,7 @@ export class HazardLayers {
   }
 
   stopQuake() {
+    this.v.invalidate?.()
     const q = this._quake
     if (this._quakeRaf) cancelAnimationFrame(this._quakeRaf)
     this._quakeRaf = 0
@@ -464,6 +469,7 @@ export class HazardLayers {
 
   // ---- evacuation: A* routes over the real DSM (planning visualization) ----
   showEvacuation(data) {
+    this.v.invalidate?.()
     for (const k of ['evac-a', 'evac-b', 'evac-zones', 'evac-start']) {
       const o = this.layers[k]
       if (o) {
@@ -522,6 +528,7 @@ export class HazardLayers {
   }
 
   setT(t) {
+    this.v.invalidate?.()
     this.t = Math.min(1, Math.max(0, t))
     if (this.kind === 'coastal') {
       const w = this.layers.water
@@ -615,14 +622,18 @@ export class HazardLayers {
   }
 
   setLayerVisible(name, v) {
+    this.v.invalidate?.()
     if (this.layers[name]) this.layers[name].visible = v
   }
 
   setGroupVisible(v) {
+    this.v.invalidate?.()
     this.group.visible = v
   }
 
   focusOn(x, y, z) {
+    this.v.invalidate?.()
+    cancelAnimationFrame(this.focusFrame)
     const o = this.v.orbit
     if (!o) return
     if (this.reducedMotion) { o.target.set(x, y, z); return }
@@ -637,9 +648,10 @@ export class HazardLayers {
       const e = k * k * (3 - 2 * k)
       o.target.lerpVectors(t0, t1, e)
       this.v.camera.position.lerpVectors(c0, c1, e)
-      if (k < 1) requestAnimationFrame(step)
+      this.v.invalidate?.()
+      if (k < 1) this.focusFrame = requestAnimationFrame(step)
     }
-    requestAnimationFrame(step)
+    this.focusFrame = requestAnimationFrame(step)
   }
 
   // world position of a terrain-grid cell (for camera focus)
@@ -661,10 +673,12 @@ export class HazardLayers {
   }
 
   clear() {
+    this.v.invalidate?.()
     this.pause()
     this.stopQuake()
     this._stopWaterAmbient()
     this._stopStormLoop()
+    cancelAnimationFrame(this.focusFrame)
     this._restoreAtmosphere()
     this._waterBase = null
     for (const k of Object.keys(this.layers)) {
@@ -684,6 +698,7 @@ export class HazardLayers {
   }
 
   dispose() {
+    this.disposed = true
     this.clear()
     this.v.scene.remove(this.group)
   }

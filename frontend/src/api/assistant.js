@@ -1,7 +1,7 @@
 import { useApp } from '../store/useAppStore'
 import { api, API_URL } from './client'
 
-export async function remoteReply(messages) {
+export async function remoteReply(messages, signal) {
   const ctrl = new AbortController()
   const timeout = setTimeout(() => ctrl.abort(), 30000)
   try {
@@ -9,7 +9,7 @@ export async function remoteReply(messages) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ messages: messages.slice(-12) }),
-      signal: ctrl.signal,
+      signal: signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal,
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data = await res.json()
@@ -59,7 +59,6 @@ function runCommand(q) {
     if (!isNaN(v)) {
       v = Math.min(4, Math.max(0.2, v > 10 ? v / 100 : v))
       s.setViewer({ zScale: v })
-      api?.setZScale(v)
       return say(`Vertical exaggeration set to ${v.toFixed(2)}×.`)
     }
     return say(`Current exaggeration is ${s.viewer.zScale.toFixed(2)}×. Say e.g. "set exaggeration to 2.5".`)
@@ -156,15 +155,16 @@ function answerQuery(q) {
   return null
 }
 
-export async function getAssistantReply(query) {
+export async function getAssistantReply(query, signal) {
   const cmd = runCommand(query)
   if (cmd) return cmd
   const local = answerQuery(query)
   const state = useApp.getState()
   if (state.backendUp) {
     try {
-      return await remoteReply(state.transcript.map((m) => ({ role: m.role === 'you' ? 'user' : 'assistant', content: m.text })).concat([{ role: 'user', content: query }]))
+      return await remoteReply(state.transcript.map((m) => ({ role: m.role === 'you' ? 'user' : 'assistant', content: m.text })), signal)
     } catch (err) {
+      if (signal?.aborted) throw err
       console.warn('[assistant] remote reply failed:', err?.message || err)
       /* fall through to local */
     }

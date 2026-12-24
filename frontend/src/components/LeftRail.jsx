@@ -81,6 +81,7 @@ function RailBtn({ icon, label, desc, shortcut, active, onClick, disabled }) {
     <button
       className={`rail-btn${active ? ' active' : ''}${disabled ? ' is-disabled' : ''}`}
       aria-label={shortcut ? `${label} (shortcut ${shortcut})` : label}
+      title={label + (shortcut ? " (" + shortcut + ")" : "")}
       aria-disabled={disabled || undefined}
       onClick={onClick}
     >

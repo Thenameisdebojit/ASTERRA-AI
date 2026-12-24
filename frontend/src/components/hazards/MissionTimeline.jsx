@@ -82,19 +82,27 @@ export default function MissionTimeline() {
   useEffect(() => {
     if (!playing) return
     last.current = performance.now()
+    let progress = useApp.getState().hazard.mission.t
     const step = (now) => {
       const ms = useApp.getState().hazard.mission
       if (!ms.playing) return
       const dt = Math.min(0.1, (now - last.current) / 1000) * ms.speed
       last.current = now
-      const nt = Math.min(END, ms.t + dt)
+      // Keep sub-frame fractions. Rounding each dt to tenths stalled playback
+      // at ordinary laptop refresh rates. Only publish changes at 10 Hz.
+      progress = Math.min(END, progress + dt)
+      const nt = Math.floor(progress * 10) / 10
+      if (nt === ms.t) {
+        raf.current = requestAnimationFrame(step)
+        return
+      }
       applyContinuous(nt)
       fire(nt)
       if (nt >= END) {
         setHazard({ mission: { ...ms, t: END, playing: false } })
         return
       }
-      setHazard({ mission: { ...ms, t: Math.round(nt * 10) / 10 } })
+      setHazard({ mission: { ...ms, t: nt } })
       raf.current = requestAnimationFrame(step)
     }
     raf.current = requestAnimationFrame(step)
@@ -102,7 +110,6 @@ export default function MissionTimeline() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing])
 
-  useEffect(() => () => cancelAnimationFrame(raf.current), [])
 
   function scrub(nt) {
     stop()

@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 132" width="1200" height="132" role="img" aria-label="ASTERRA 4-Stage Reconstruction Pipeline">
+  <defs>
+    <style>
+      .bg { fill: #050608; }
+      .box { fill: #0b0c10; stroke: rgba(255,255,255,0.18); stroke-width: 1; }
+      .idx { font: 600 10px 'IBM Plex Mono', Consolas, monospace; letter-spacing: 2px; fill: #ff5c28; }
+      .name { font: 700 18px 'Barlow Condensed', 'Segoe UI', Arial, sans-serif; letter-spacing: 1.8px; fill: #f4f5f7; }
+      .desc { font: 400 10.5px 'IBM Plex Mono', Consolas, monospace; fill: #8a919c; }
+      .rail { stroke: rgba(255,255,255,0.2); stroke-width: 1.2; fill: none; }
+      .pulse { stroke: #ff5c28; stroke-width: 2.2; fill: none; stroke-dasharray: 18 260; animation: flow 3.4s linear infinite; }
+      .dot { fill: #ff5c28; animation: blink 3.4s linear infinite; }
+      .d2 { animation-delay: 0.85s; }
+      .d3 { animation-delay: 1.7s; }
+      .d4 { animation-delay: 2.55s; }
+      @keyframes flow {
+        from { stroke-dashoffset: 278; }
+        to { stroke-dashoffset: 0; }
+      }
+      @keyframes blink {
+        0%, 20%, 100% { opacity: 0.35; }
+        10% { opacity: 1; }
+      }
+    </style>
+  </defs>
+
+  <rect width="1200" height="132" rx="3" class="bg"/>
+  <rect x="0.5" y="0.5" width="1199" height="131" rx="3" fill="none" stroke="rgba(255,255,255,0.12)"/>
+
+  <!-- Animated signal rail behind cards -->
+  <line x1="278" y1="66" x2="922" y2="66" class="rail"/>
+  <line x1="278" y1="66" x2="922" y2="66" class="pulse"/>
+
+  <!-- Stage 01 -->
+  <g transform="translate(24, 22)">
+    <rect width="254" height="88" rx="2" class="box"/>
+    <rect x="0" y="0" width="254" height="2" fill="#f4f5f7" fill-opacity="0.35"/>
+    <rect x="236" y="14" width="6" height="6" class="dot"/>
+    <text x="16" y="24" class="idx">01 // INGEST</text>
+    <text x="16" y="50" class="name">SOURCE IMAGERY</text>
+    <text x="16" y="71" class="desc">GeoTIFF / RGB · STAC · SegFormer</text>
+  </g>
+
+  <!-- Stage 02 -->
+  <g transform="translate(324, 22)">
+    <rect width="254" height="88" rx="2" class="box"/>
+    <rect x="0" y="0" width="254" height="2" fill="#f4f5f7" fill-opacity="0.35"/>
+    <rect x="236" y="14" width="6" height="6" class="dot d2"/>
+    <text x="16" y="24" class="idx">02 // DEPTH</text>
+    <text x="16" y="50" class="name">TILED INFERENCE</text>
+    <text x="16" y="71" class="desc">Depth Anything V2 · 512px blend</text>
+  </g>
+
+  <!-- Stage 03 -->
+  <g transform="translate(624, 22)">
+    <rect width="254" height="88" rx="2" class="box"/>
+    <rect x="0" y="0" width="254" height="2" fill="#f4f5f7" fill-opacity="0.35"/>
+    <rect x="236" y="14" width="6" height="6" class="dot d3"/>
+    <text x="16" y="24" class="idx">03 // CALIBRATE</text>
+    <text x="16" y="50" class="name">METRIC ANCHOR</text>
+    <text x="16" y="71" class="desc">SRTM / AW3D30 / GLO-30 + GCPs</text>
+  </g>
+
+  <!-- Stage 04 -->
+  <g transform="translate(924, 22)">
+    <rect width="252" height="88" rx="2" class="box"/>
+    <rect x="0" y="0" width="252" height="2" fill="#ff5c28"/>
+    <rect x="234" y="14" width="6" height="6" class="dot d4"/>
+    <text x="16" y="24" class="idx">04 // MESH</text>
+    <text x="16" y="50" class="name">3D DIGITAL TWIN</text>
+    <text x="16" y="71" class="desc">OSM buildings · GLB · Three.js</text>
+  </g>
+</svg>

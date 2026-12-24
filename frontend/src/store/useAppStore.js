@@ -1,4 +1,9 @@
 import { create } from 'zustand'
+import { cancelJob } from '../api/jobSession'
+
+function releasePreview(upload) {
+  if (upload.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(upload.previewUrl)
+}
 
 export const useApp = create((set, get) => ({
   theme:
@@ -12,17 +17,29 @@ export const useApp = create((set, get) => ({
       /* storage unavailable */
     }
     const meta = document.querySelector('meta[name="theme-color"]')
-    meta?.setAttribute('content', theme === 'light' ? '#eae5d6' : '#05090c')
+    meta?.setAttribute('content', theme === 'light' ? '#f2f7fb' : '#050d19')
     set({ theme })
   },
 
   tier: { auto: 'high', override: null, resolved: 'high', reason: '' },
-  setTier: (t) => set({ tier: t }),
+  setTier: (tier) => {
+    try {
+      if (tier.override) localStorage.setItem('dw-tier-override', tier.override)
+      else localStorage.removeItem('dw-tier-override')
+    } catch { /* private session */ }
+    set({ tier })
+  },
   reducedMotion: false,
   setReducedMotion: (v) => set({ reducedMotion: v }),
 
   screen: 'hero',
-  setScreen: (s) => set({ screen: s }),
+  setScreen: (screen) => {
+    if (screen !== 'progress') cancelJob()
+    if (screen === 'hero' || screen === 'workflow') {
+      get().setUploaderFile(null, null)
+    }
+    set({ screen, presentation: false })
+  },
 
   banner: null,
   setBanner: (b) => set({ banner: b }),
@@ -31,12 +48,14 @@ export const useApp = create((set, get) => ({
   backendEngine: null,
   setBackendEngine: (e) => set({ backendEngine: e }),
 
-  fieldRef: null,
-  setFieldRef: (f) => set({ fieldRef: f }),
-
   upload: { fileInfo: null, previewUrl: null, blob: null },
-  setUploaderFile: (fileInfo, previewUrl, blob = null) =>
-    set({ upload: { fileInfo, previewUrl, blob }, job: freshJob(), validation: null, dsm: null }),
+  setUploaderFile: (fileInfo, previewUrl, blob = null) => {
+    const state = get()
+    if (state.upload.previewUrl !== previewUrl) releasePreview(state.upload)
+    state.resetHazard()
+    state.setHazard({ panelOpen: false })
+    set({ upload: { fileInfo, previewUrl, blob }, job: freshJob(), gcps: [], validation: null, dsm: null, mapJob: null })
+  },
 
   gcps: [],
   addGcp: () => set((s) => ({ gcps: [...s.gcps, { id: s.gcps.length + 1, lat: '', lon: '', elev: '' }] })),
@@ -48,7 +67,14 @@ export const useApp = create((set, get) => ({
   setStage: (stage, state, sub) =>
     set((s) => ({ job: { ...s.job, stages: { ...s.job.stages, [stage]: { state, sub } } } })),
   setJobMeta: (meta) => set((s) => ({ job: { ...s.job, ...meta } })),
-  resetJob: () => set({ job: freshJob() }),
+  resetJob: () => {
+    get().resetHazard()
+    get().setHazard({ panelOpen: false })
+    set(s => ({
+      job: freshJob(), validation: null, dsm: null, mapJob: null,
+      viewer: { ...s.viewer, mode: 'orbit', panelOpen: null, zScale: 1.75 }
+    }))
+  },
 
   dsm: null,
   setDsm: (dsm) => set({ dsm }),
@@ -76,14 +102,7 @@ export const useApp = create((set, get) => ({
     set((s) => ({ assistantOpen: v, ...(v && s.viewer.panelOpen ? { viewer: { ...s.viewer, panelOpen: null } } : {}) })),
 
   transcript: [],
-  pushMessage: (msg) => set((s) => ({ transcript: [...s.transcript, msg] })),
-  updateLastMessage: (text) =>
-    set((s) => {
-      if (!s.transcript.length) return {}
-      const next = s.transcript.slice()
-      next[next.length - 1] = { ...next[next.length - 1], text }
-      return { transcript: next }
-    }),
+  pushMessage: (msg) => set((s) => ({ transcript: [...s.transcript.slice(-99), msg] })),
   clearTranscript: () => set({ transcript: [] }),
 
   validation: null,
@@ -124,7 +143,7 @@ export const useApp = create((set, get) => ({
   },
   setHazard: (patch) => set((s) => ({ hazard: { ...s.hazard, ...patch } })),
   setHazardLayers: (patch) => set((s) => ({ hazard: { ...s.hazard, layers: { ...s.hazard.layers, ...patch } } })),
-  resetHazard: () => set((s) => ({ hazard: { ...s.hazard, status: 'idle', error: null, result: null, animT: 0, showSimulated: true, storm: false, quake: null, evac: null, mission: { playing: false, t: 0, speed: 1 } } })),
+  resetHazard: () => set((s) => ({ hazard: { ...s.hazard, generation: (s.hazard.generation || 0) + 1, status: 'idle', error: null, result: null, animT: 0, showSimulated: true, storm: false, quake: null, evac: null, mission: { playing: false, t: 0, speed: 1 } } })),
 }))
 
 function freshJob() {

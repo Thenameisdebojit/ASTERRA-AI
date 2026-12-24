@@ -1,6 +1,6 @@
 :root {
-  --font-display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
-  --font-body: 'Inter', 'Segoe UI', sans-serif;
+  --font-display: 'Barlow Condensed', 'Manrope Variable', 'Segoe UI', sans-serif;
+  --font-body: 'Manrope Variable', 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', 'Consolas', monospace;
 
   --t-12: 12px;
@@ -12,7 +12,7 @@
   --t-72: 72px;
 
   --r-2: 2px;
-  --r-4: 4px;
+  --r-4: 2px;
   --grid: 8px;
 
   --header-h: 64px;
@@ -23,115 +23,120 @@
    *   0  base terrain / page background / shell grid
    *   1  page content (.app-content, .screen)
    *   5  map canvas furniture (tools, attribution, pin callout)
-   *   10 viewer controls (rail, dock, display stack, HUD, compass)
-   *   11 in-scene floating labels (probe, measure)
-   *   15 viewer side panels (.panel-host)
-   *   20 hazard panel (.hz-panel)
-   *   30 map search results, rail tooltips
-   *   40 shell topbar, assistant handle
-   *   45 assistant dock
-   *   50 processing indicator pill
-   *   60 global alerts (banner, shortcuts dialog)
+   *  10  viewer controls (rail, dock, display stack, HUD, compass)
+   *  11  in-scene floating labels (probe, measure)
+   *  15  viewer side panels (.panel-host)
+   *  20  hazard panel (.hz-panel)
+   *  30  map search results, rail tooltips
+   *  40  shell topbar, assistant handle
+   *  45  assistant dock
+   *  50  processing indicator pill
+   *  60  global alerts (banner, shortcuts dialog)
    */
 }
 
 :root,
 [data-theme='dark'] {
-  --void: #05090c;
-  --void-2: #08110e;
-  --panel: #0d1517;
-  --panel-2: #0a1214;
-  --panel-glass: rgba(13, 21, 23, 0.72);
-  --contour: #2c4a3e;
-  --contour-dim: rgba(44, 74, 62, 0.45);
-  --paper: #ede7d6;
-  --paper-dim: #9aa79c;
-  --elevation: #e8a33d;
-  --signal: #4fd9c4;
-  --alert: #e2543a;
+  /* SpaceX Orbital Noir — pure obsidian, machined titanium, stark white */
+  --void: #000000;
+  --void-2: #060709;
+  --panel: #0a0b0e;
+  --panel-2: #12141a;
+  --panel-glass: rgba(8, 9, 12, 0.84);
+  --contour: #2d313a;
+  --contour-dim: rgba(255, 255, 255, 0.11);
+  --paper: #f4f5f7;
+  --paper-dim: #8a919c;
+  --elevation: #ffffff;
+  --signal: #f4f5f7;
+  --telemetry: #ff5c28;
+  --telemetry-amber: #d9a043;
+  --alert: #ff5c28;
 
-  --on-elevation: #0b1310;
-  --elevation-hover: #f0b155;
-  --scrim: rgba(10, 18, 15, 0.86);
-  --scrim-solid: rgba(12, 21, 18, 0.98);
-  --scrim-grad: linear-gradient(rgba(8, 17, 14, 0.92), rgba(8, 17, 14, 0));
-  --hover: rgba(44, 74, 62, 0.4);
-  --hover-strong: rgba(44, 74, 62, 0.55);
-  --signal-wash: rgba(79, 217, 196, 0.06);
-  --elev-wash: rgba(232, 163, 61, 0.07);
-  --alert-wash: rgba(226, 84, 58, 0.1);
-  --mono-chip: rgba(44, 74, 62, 0.35);
+  --on-elevation: #000000;
+  --elevation-hover: #d8dce3;
+  --scrim: rgba(5, 6, 8, 0.88);
+  --scrim-solid: rgba(7, 8, 11, 0.98);
+  --scrim-grad: linear-gradient(rgba(0, 0, 0, 0.92), rgba(0, 0, 0, 0));
+  --hover: rgba(255, 255, 255, 0.06);
+  --hover-strong: rgba(255, 255, 255, 0.13);
+  --signal-wash: rgba(255, 255, 255, 0.045);
+  --elev-wash: rgba(255, 255, 255, 0.065);
+  --alert-wash: rgba(255, 92, 40, 0.12);
+  --mono-chip: rgba(255, 255, 255, 0.07);
 
-  --sky-top: #0c1813;
-  --sky-horizon: #2c3a30;
-  --scene-bg: #0a1511;
-  --fog: #13201a;
+  --sky-top: #040507;
+  --sky-horizon: #1b1e25;
+  --scene-bg: #050608;
+  --fog: #0b0d12;
 
-  /* ASTERRA extension — cinematic geospatial command-center */
-  --asterra-cyan: #67e8f9;
-  --asterra-teal: #4fd9c4;
-  --asterra-amber: #e8a33d;
-  --asterra-line: rgba(148, 196, 180, 0.14);
-  --asterra-line-strong: rgba(148, 196, 180, 0.28);
-  --asterra-glass: rgba(8, 15, 17, 0.62);
-  --asterra-glass-strong: rgba(8, 15, 17, 0.86);
-  --asterra-text-dim: rgba(214, 228, 222, 0.62);
-  --asterra-text-faint: rgba(214, 228, 222, 0.38);
-  --asterra-radius: 3px;
-  --asterra-blur: blur(18px) saturate(1.2);
-  --asterra-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* ASTERRA orbital command-center surfaces */
+  --asterra-cyan: #f4f5f7;
+  --asterra-teal: #f4f5f7;
+  --asterra-amber: #d9a043;
+  --asterra-line: rgba(255, 255, 255, 0.12);
+  --asterra-line-strong: rgba(255, 255, 255, 0.28);
+  --asterra-glass: rgba(8, 9, 12, 0.9);
+  --asterra-glass-strong: rgba(6, 7, 10, 0.96);
+  --asterra-text-dim: rgba(226, 230, 238, 0.78);
+  --asterra-text-faint: rgba(255, 255, 255, 0.42);
+  --asterra-radius: 2px;
+  --asterra-blur: blur(12px);
+  --asterra-ease: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* global header/footer — theme-aware surfaces */
-  --header-bg: rgba(5, 9, 12, 0.82);
+  --header-bg: rgba(0, 0, 0, 0.86);
   --header-nav-bg: rgba(255, 255, 255, 0.03);
-  --header-nav-hover: rgba(255, 255, 255, 0.07);
+  --header-nav-hover: rgba(255, 255, 255, 0.09);
 }
 
 [data-theme='light'] {
-  --void: #eae5d6;
-  --panel: #f7f3e7;
-  --panel-2: #efebdc;
-  --contour: #b5a88a;
-  --contour-dim: rgba(120, 108, 82, 0.5);
-  --paper: #1b2921;
-  --paper-dim: #66716a;
-  --elevation: #b36f12;
-  --signal: #0a7a68;
-  --alert: #c03a22;
+  /* Daylight Mission Slate — brushed titanium & architectural graphite (zero eye-burn glare) */
+  --void: #d8d9d4;
+  --void-2: #ccccC6;
+  --panel: #e3e4df;
+  --panel-2: #cfd1cb;
+  --panel-glass: rgba(216, 217, 212, 0.9);
+  --contour: #969a9e;
+  --contour-dim: rgba(12, 14, 18, 0.16);
+  --paper: #0d0e11;
+  --paper-dim: #464b54;
+  --elevation: #111318;
+  --signal: #111318;
+  --telemetry: #d94618;
+  --telemetry-amber: #9e6510;
+  --alert: #c93714;
 
-  --on-elevation: #fcf7ea;
-  --elevation-hover: #c9821f;
-  --scrim: rgba(250, 247, 236, 0.9);
-  --scrim-solid: rgba(250, 247, 236, 0.98);
-  --scrim-grad: linear-gradient(rgba(247, 243, 231, 0.95), rgba(247, 243, 231, 0));
-  --hover: rgba(181, 168, 138, 0.35);
-  --hover-strong: rgba(181, 168, 138, 0.55);
-  --signal-wash: rgba(10, 122, 104, 0.09);
-  --elev-wash: rgba(179, 111, 18, 0.1);
-  --alert-wash: rgba(192, 58, 34, 0.1);
-  --mono-chip: rgba(120, 108, 82, 0.28);
+  --on-elevation: #f0f1ed;
+  --elevation-hover: #262a33;
+  --scrim: rgba(212, 213, 208, 0.92);
+  --scrim-solid: rgba(224, 225, 220, 0.98);
+  --scrim-grad: linear-gradient(rgba(216, 217, 212, 0.96), rgba(216, 217, 212, 0));
+  --hover: rgba(12, 14, 18, 0.06);
+  --hover-strong: rgba(12, 14, 18, 0.12);
+  --signal-wash: rgba(12, 14, 18, 0.05);
+  --elev-wash: rgba(12, 14, 18, 0.08);
+  --alert-wash: rgba(201, 55, 20, 0.11);
+  --mono-chip: rgba(12, 14, 18, 0.08);
 
-  --sky-top: #a9c4cf;
-  --sky-horizon: #ece5cf;
-  --scene-bg: #dfe3d2;
-  --fog: #cfd8cc;
+  --sky-top: #9fa6b0;
+  --sky-horizon: #d5d4cc;
+  --scene-bg: #cdcec8;
+  --fog: #c2c4be;
 
-  /* ASTERRA extension — light theme deliberate values (entry-safe contrast) */
-  --asterra-cyan: #0a7a68;
-  --asterra-teal: #0a7a68;
-  --asterra-amber: #b36f12;
-  --asterra-line: rgba(27, 41, 33, 0.14);
-  --asterra-line-strong: rgba(27, 41, 33, 0.3);
-  --asterra-glass: rgba(247, 243, 231, 0.86);
-  --asterra-glass-strong: rgba(247, 243, 231, 0.97);
-  --asterra-text-dim: rgba(27, 41, 33, 0.72);
-  --asterra-text-faint: rgba(27, 41, 33, 0.52);
-  --asterra-radius: 3px;
-  --asterra-blur: blur(18px) saturate(1.2);
-  --asterra-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --asterra-cyan: #111318;
+  --asterra-teal: #111318;
+  --asterra-amber: #9e6510;
+  --asterra-line: rgba(12, 14, 18, 0.15);
+  --asterra-line-strong: rgba(12, 14, 18, 0.34);
+  --asterra-glass: rgba(224, 225, 220, 0.92);
+  --asterra-glass-strong: rgba(218, 219, 214, 0.98);
+  --asterra-text-dim: rgba(14, 16, 20, 0.78);
+  --asterra-text-faint: rgba(14, 16, 20, 0.5);
+  --asterra-radius: 2px;
+  --asterra-blur: blur(12px);
+  --asterra-ease: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* global header/footer — theme-aware surfaces */
-  --header-bg: rgba(247, 243, 231, 0.9);
-  --header-nav-bg: rgba(27, 41, 33, 0.05);
-  --header-nav-hover: rgba(27, 41, 33, 0.1);
+  --header-bg: rgba(208, 209, 204, 0.94);
+  --header-nav-bg: rgba(12, 14, 18, 0.05);
+  --header-nav-hover: rgba(12, 14, 18, 0.11);
 }

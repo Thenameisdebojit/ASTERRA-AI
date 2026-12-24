@@ -1,3 +1,4 @@
+import { useRequest } from '../api/useRequest'
 import { useRef, useState } from 'react'
 import { useApp } from '../store/useAppStore'
 import { dsmModeInfo } from '../utils/dsmMode'
@@ -45,13 +46,17 @@ export default function ValidationPanel() {
   const [error, setError] = useState(null)
   const inputRef = useRef(null)
 
+  const beginRequest = useRequest()
   const handleRef = async (file) => {
     if (!file || !dsm) return
+    const signal = beginRequest()
     setError(null)
     try {
-      const real = await api.validate(dsm.id, file)
+      const real = await api.validate(dsm.id, file, signal)
+      if (signal.aborted) return
       setValidation(real)
     } catch (err) {
+      if (signal.aborted) return
       // Never fabricate metrics: a failed validation must surface as an
       // explicit unavailable state, not synthetic RMSE/MAE/correlation.
       setValidation(null)

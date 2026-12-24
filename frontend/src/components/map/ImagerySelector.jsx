@@ -20,15 +20,18 @@ export default function ImagerySelector() {
   const [error, setError] = useState(null)
 
   useEffect(() => {
-    api.imageryProviders().then((r) => setProviders(r.providers || [])).catch(() => setProviders([]))
+    const ctrl = new AbortController()
+    api.imageryProviders(ctrl.signal).then(r => setProviders(r.providers || [])).catch(() => {})
+    return () => ctrl.abort()
   }, [])
 
   useEffect(() => {
     if (!aoi) { setMap({ imagery: null }); return }
     let live = true
+    const ctrl = new AbortController()
     setBusy(true)
     setError(null)
-    api.imagerySearch(aoi, { provider, maxCloud })
+    api.imagerySearch(aoi, { provider, maxCloud }, ctrl.signal)
       .then((r) => {
         if (!live) return
         const items = r.items || []
@@ -40,7 +43,7 @@ export default function ImagerySelector() {
       })
       .catch((e) => { if (live) { setError(`Imagery search failed — ${e.message}`); setMap({ imagery: null }) } })
       .finally(() => { if (live) setBusy(false) })
-    return () => { live = false }
+    return () => { live = false; ctrl.abort() }
   }, [aoi, provider, maxCloud]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -58,7 +61,7 @@ export default function ImagerySelector() {
   return (
     <div className="map-panel-block">
       <h3>Reconstruction imagery</h3>
-      <p className="muted small">Display map ≠ reconstruction image. DepthWizard runs on the source below.</p>
+      <p className="muted small">The selected scene supplies the image for reconstruction.</p>
       <label className="map-field">Source
         <select value={provider} onChange={(e) => setProvider(e.target.value)}>
           <option value="auto">Auto (best available)</option>

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRequest } from '../../api/useRequest'
+import { useEffect, useState } from 'react'
 import { useApp } from '../../store/useAppStore'
 import { clampWaterLevel, hazardApi } from '../../utils/hazard'
 
@@ -15,18 +16,26 @@ export default function CoastalScenario({ onDone }) {
   const [wl, setWl] = useState(3.0)
   const busy = status === 'running'
 
+  const beginRequest = useRequest()
+  useEffect(() => () => {
+    if (useApp.getState().hazard.status === 'running') setHazard({ status: 'idle' })
+  }, [setHazard])
+
   async function run(level) {
     const clamped = clampWaterLevel(level ?? wl, maxElev)
     if (clamped == null) {
       setHazard({ status: 'error', error: 'Enter a water level between 0.1 and 10 m.' })
       return
     }
+    const signal = beginRequest()
     setHazard({ status: 'running', error: null })
     try {
-      const res = await hazardApi.simulate(dsm.id, 'coastal_inundation', { water_level_m: clamped })
+      const res = await hazardApi.simulate(dsm.id, 'coastal_inundation', { water_level_m: clamped }, undefined, signal)
+      if (signal.aborted) return
       setHazard({ status: 'complete', result: res, animT: 1, showSimulated: true, error: null })
       onDone?.()
     } catch (err) {
+      if (signal.aborted) return
       setHazard({ status: 'error', error: err.message })
     }
   }

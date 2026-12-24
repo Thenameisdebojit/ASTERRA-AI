@@ -27,7 +27,7 @@ export default function AOIInfoPanel() {
   return (
     <div className="map-panel-block aoi-selected">
       <h3><span className="asterra-dot" aria-hidden="true" /> Area selected</h3>
-      <p className="aoi-promise">This exact rectangle is what DepthWizard will reconstruct.</p>
+      <p className="aoi-promise">Reconstruction will use the area inside the rectangle.</p>
       <dl className="map-facts">
         <div><dt>Center</dt><dd>{m.centerLat.toFixed(6)}, {m.centerLon.toFixed(6)}</dd></div>
         <div><dt>Width</dt><dd>{m.widthM.toLocaleString('en-US')} m</dd></div>

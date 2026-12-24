@@ -1,3 +1,4 @@
+import { attachRenderLoop } from './renderLoop'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { FlyControls } from './flyControls'
@@ -108,16 +109,16 @@ function easeInOutBack(t, s = 1.1) {
 
 const SCENE_THEMES = {
   dark: {
-    bg: '#11150f',
-    fog: '#1c1f18',
-    skyTop: '#0d1411',
-    skyHorizon: '#3f4c39',
+    bg: '#071529',
+    fog: '#152c42',
+    skyTop: '#06142a',
+    skyHorizon: '#43678b',
     sunTint: '#e8a33d',
-    hemiSky: '#31473c',
-    hemiGround: '#0b120e',
+    hemiSky: '#b5d6ff',
+    hemiGround: '#425e79',
     sunIntensity: 2.5,
     exposure: 1.12,
-    fillColor: '#8fa89b',
+    fillColor: '#9accff',
     fillIntensity: 0.35,
   },
   light: {
@@ -145,12 +146,11 @@ export class TerrainViewer {
     this.onProbe = opts.onProbe || (() => {})
     this.onMeasure = opts.onMeasure || (() => {})
     this.onRevealProgress = opts.onRevealProgress || (() => {})
-    this.onFpsDrop = opts.onFpsDrop || (() => {})
     this.onFlyLock = opts.onFlyLock || (() => {})
     this.onTourChange = opts.onTourChange || (() => {})
     this.tour = null
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: this.tier !== 'low', preserveDrawingBuffer: true })
+    this.renderer = new THREE.WebGLRenderer({ antialias: this.tier !== 'low' })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.caps.dprCap))
     this.renderer.shadowMap.enabled = this.caps.shadows
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
@@ -190,7 +190,6 @@ export class TerrainViewer {
     this.probePending = false
     this.lastProbeAt = 0
     this.downInfo = null
-    this.frameMonitor = null
     this.disposed = false
     this.contextLost = false
 
@@ -205,13 +204,14 @@ export class TerrainViewer {
 
     this._buildEnvironment()
 
+    this.listeners = new AbortController()
     this.ro = new ResizeObserver(() => this._resize())
     this.ro.observe(container)
     this._resize()
 
-    this.dom.addEventListener('pointermove', (e) => this._onPointerMove(e))
-    this.dom.addEventListener('pointerdown', (e) => (this.downInfo = { x: e.clientX, y: e.clientY, t: performance.now() }))
-    this.dom.addEventListener('pointerup', (e) => this._onPointerUp(e))
+    this.dom.addEventListener('pointermove', (e) => this._onPointerMove(e), { signal: this.listeners.signal })
+    this.dom.addEventListener('pointerdown', (e) => (this.downInfo = { x: e.clientX, y: e.clientY, t: performance.now() }), { signal: this.listeners.signal })
+    this.dom.addEventListener('pointerup', (e) => this._onPointerUp(e), { signal: this.listeners.signal })
     this._onContextLost = (e) => {
       e.preventDefault()
       this.contextLost = true
@@ -223,12 +223,11 @@ export class TerrainViewer {
         cancelAnimationFrame(this._zAnim)
         this._zAnim = 0
       }
-      if (this.frameMonitor) clearInterval(this.frameMonitor)
-      this.frameMonitor = null
       this.transitioning = false
     }
     this._onContextRestored = () => {
       this.contextLost = false
+      this.invalidate()
       try {
         this.renderer.resetState?.()
       } catch {
@@ -244,8 +243,7 @@ export class TerrainViewer {
     this.dom.addEventListener('webglcontextrestored', this._onContextRestored, false)
     window.addEventListener('keydown', this._onKey)
 
-    this.clock = new THREE.Clock()
-    this._loop()
+    attachRenderLoop(this, opts.adaptive)
   }
 
   _buildEnvironment() {
@@ -281,12 +279,10 @@ export class TerrainViewer {
         }),
       )
       this.skyMesh = sky
-      this._ownedGeometries.add(sky.geometry)
-      this._ownedMaterials.add(sky.material)
       this.scene.add(sky)
     }
 
-    this.sun = new THREE.DirectionalLight('#ffe7c4', th.sunIntensity)
+    this.sun = new THREE.DirectionalLight('#f5faff', th.sunIntensity)
     this.scene.add(this.sun)
     this.hemi = new THREE.HemisphereLight(th.hemiSky, th.hemiGround, 0.5)
     this.scene.add(this.hemi)
@@ -309,6 +305,7 @@ export class TerrainViewer {
   }
 
   setTheme(name) {
+    this.invalidate?.()
     const th = SCENE_THEMES[name === 'light' ? 'light' : 'dark']
     this.themeName = name === 'light' ? 'light' : 'dark'
     this.scene.background = new THREE.Color(th.bg)
@@ -330,12 +327,7 @@ export class TerrainViewer {
         this.hemi.groundColor = new THREE.Color(th.hemiGround)
         this.hemi.intensity = 0.5
       }
-      if (this.caps && this.caps.shadows) {
-        this._applyHillshade(this.hillshadeOn ?? true)
-      } else {
-        if (this.hemi) this.hemi.intensity = 0.75
-        this.sun.intensity = 1.6
-      }
+      this._applyHillshade(this.hillshadeOn ?? true)
       if (this.fill) {
         this.fill.color = new THREE.Color(th.fillColor)
         this.fill.intensity = th.fillIntensity
@@ -344,15 +336,15 @@ export class TerrainViewer {
   }
 
   _applyHillshade(on) {
+    this.invalidate?.()
     this.hillshadeOn = !!on
-    if (this.caps.shadows) {
-      this.sun.castShadow = on
-      this.hemi.intensity = on ? 0.5 : 0.95
-      this.sun.intensity = on ? 2.5 : 1.3
-    }
+    this.sun.castShadow = this.caps.shadows && on
+    this.hemi.intensity = on ? (this.caps.shadows ? 0.5 : 0.75) : 1.25
+    this.sun.intensity = on ? (this.caps.shadows ? 2.5 : 1.6) : 0.35
   }
 
   _resize() {
+    this.invalidate?.()
     if (this.disposed) return
     const w = this.container.clientWidth || 1
     const h = this.container.clientHeight || 1
@@ -497,20 +489,20 @@ export class TerrainViewer {
     // Prioritize high-resolution user image texture
     let tex
     if (textureSrc) {
-      tex = new THREE.TextureLoader().load(textureSrc)
+      tex = new THREE.TextureLoader().load(textureSrc, this.invalidate)
     } else if (textureCanvas && textureCanvas instanceof HTMLCanvasElement) {
       tex = new THREE.CanvasTexture(textureCanvas)
     } else {
       tex = new THREE.Texture()
     }
     tex.colorSpace = THREE.SRGBColorSpace
-    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy?.() || 4
+    tex.anisotropy = Math.min(this.tier === 'low' ? 1 : 4, this.renderer.capabilities.getMaxAnisotropy())
     this._ownedTextures.add(tex)
 
     let normalMap = null
     if (normalSrc) {
-      normalMap = new THREE.TextureLoader().load(normalSrc)
-      normalMap.anisotropy = this.renderer.capabilities.getMaxAnisotropy?.() || 4
+      normalMap = new THREE.TextureLoader().load(normalSrc, this.invalidate)
+      normalMap.anisotropy = Math.min(this.tier === 'low' ? 1 : 4, this.renderer.capabilities.getMaxAnisotropy())
       this._ownedTextures.add(normalMap)
     }
 
@@ -602,7 +594,7 @@ export class TerrainViewer {
     const tanV = Math.tan(fov * 0.5)
     const tanH = tanV * aspect
     const tanFov = Math.min(tanV, tanH)
-    const distFromTarget = (boundRadius * 0.99) / Math.max(0.001, tanFov)
+    const distFromTarget = (boundRadius * 1.38) / Math.max(0.001, tanFov)
     const heightClearance = peakH * 0.5
     this.orbitTarget = new THREE.Vector3(0, peakH * 0.5, 0)
     this.orbitHome = new THREE.Vector3().setFromSphericalCoords(
@@ -633,7 +625,6 @@ export class TerrainViewer {
       this.onRevealProgress(this.vertexCount, true)
       this._settle()
     }
-    this._startFrameMonitor()
   }
 
   _buildGroundPlane(spanH) {
@@ -731,6 +722,7 @@ export class TerrainViewer {
     if (this.mesh) {
       this.scene.remove(this.mesh)
     }
+    this.contours = null
     this._removeContext()
     // Free anything that was registered as owned by THIS viewer instance.
     // We do not free the newly-created matTexture / its maps because they
@@ -804,7 +796,7 @@ export class TerrainViewer {
     const normalMap = new THREE.DataTexture(normalMapData, gw, gh, THREE.RGBAFormat, THREE.UnsignedByteType)
     normalMap.wrapS = THREE.ClampToEdgeWrapping
     normalMap.wrapT = THREE.ClampToEdgeWrapping
-    normalMap.anisotropy = this.renderer.capabilities.getMaxAnisotropy?.() || 4
+    normalMap.anisotropy = Math.min(this.tier === 'low' ? 1 : 4, this.renderer.capabilities.getMaxAnisotropy())
     normalMap.needsUpdate = true
     return normalMap
   }
@@ -924,6 +916,7 @@ export class TerrainViewer {
   }
 
   applyZScaleImmediate(scale, dispFactor = 1, recomputeNormals = true) {
+    this.invalidate?.()
     if (this.disposed || !this.mesh) return
     const pos = this.mesh.geometry.attributes.position
     let minY = Infinity, maxY = -Infinity
@@ -938,6 +931,7 @@ export class TerrainViewer {
     // Building massing lives in the same normalized-height space, so it
     // rides exaggeration and the reveal displacement exactly.
     if (this.structGroup) this.structGroup.scale.y = scale * dispFactor
+    this.mesh.geometry.boundingSphere = null
     if (recomputeNormals) this.mesh.geometry.computeVertexNormals()
   }
 
@@ -945,6 +939,9 @@ export class TerrainViewer {
     if (this.disposed) return
     const from = this.zScale
     const to = target
+    if (from === to && !this._zAnim) return
+    if (this._zAnim) cancelAnimationFrame(this._zAnim)
+    this._zAnim = 0
     this.zScale = to
     if (!animate || this.reducedMotion || this.tier === 'low') {
       this.applyZScaleImmediate(to, 1)
@@ -952,7 +949,6 @@ export class TerrainViewer {
     }
     const t0 = performance.now()
     const dur = 400
-    if (this._zAnim) cancelAnimationFrame(this._zAnim)
     const stepFn = () => {
       if (this.disposed) {
         this._zAnim = 0
@@ -977,6 +973,7 @@ export class TerrainViewer {
     if (!this.mesh || next === this.mode || this.transitioning) return
     this.stopTour(true)
     const ms = this.caps.modeTransitionMs
+    this.fly.stop()
     this.fly.releaseLock()
     if (ms <= 0 || this.reducedMotion) {
       this.mode = next
@@ -1008,7 +1005,8 @@ export class TerrainViewer {
       const m = new THREE.Matrix4().lookAt(this.camera.position, endLook, new THREE.Vector3(0, 1, 0))
       const q = new THREE.Quaternion().setFromRotationMatrix(m)
       this.camera.quaternion.slerpQuaternions(startQ, q, k)
-      if (raw < 1) requestAnimationFrame(stepFn)
+      this.invalidate()
+      if (raw < 1) this.modeFrame = requestAnimationFrame(stepFn)
       else {
         this.mode = next
         this.transitioning = false
@@ -1019,11 +1017,14 @@ export class TerrainViewer {
   }
 
   _enableMode(next) {
+    this.invalidate?.()
     if (next === 'orbit') {
+      this.fly.enabled = false
       this.orbit.target.copy(this.orbitTarget)
       this.orbit.enabled = true
       this.orbit.update()
     } else {
+      this.orbit.enabled = false
       this.fly.speed = this.R * 0.045
       this.fly.enabled = true
       this.fly.velocity.set(0, 0, 0)
@@ -1048,7 +1049,7 @@ export class TerrainViewer {
       -((e.clientY - rect.top) / rect.height) * 2 + 1,
     )
     this.probeRay.setFromCamera(ndc, this.camera)
-    const hits = this.probeRay.intersectObject(this.mesh)
+    const hits = this.probeRay.intersectObject(this.mesh, false)
     return hits.length ? hits[0] : null
   }
 
@@ -1056,12 +1057,13 @@ export class TerrainViewer {
     if (this.disposed) return
     if (this.transitioning || !this.mesh) return
     if (this.mode === 'fly' && this.fly.locked) return
+    if (e.buttons) return
     const now = performance.now()
     if (now - this.lastProbeAt < 30) return
     this.lastProbeAt = now
     if (!this.probePending) {
       this.probePending = true
-      requestAnimationFrame(() => {
+      this.probeFrame = requestAnimationFrame(() => {
         this.probePending = false
         if (this.disposed) return
         const hit = this._pick(e)
@@ -1118,15 +1120,19 @@ export class TerrainViewer {
     if (v.z > 1) return null
     const rect = this.dom.getBoundingClientRect()
     return {
-      x: ((v.x + 1) / 2) * rect.width,
-      y: ((1 - v.y) / 2) * rect.height,
+      x: rect.left + ((v.x + 1) / 2) * rect.width,
+      y: rect.top + ((1 - v.y) / 2) * rect.height,
     }
   }
 
   _updateMeasureLine() {
+    this.invalidate?.()
     if (this.measureGroup) {
       this.scene.remove(this.measureGroup)
-      this.measureGroup.traverse((o) => o.geometry?.dispose())
+      this.measureGroup.traverse(o => {
+        o.geometry?.dispose()
+        o.material?.dispose()
+      })
       this.measureGroup = null
     }
     if (!this.measurePts.length) return
@@ -1161,7 +1167,44 @@ export class TerrainViewer {
     if (e.key === 'Escape') this.clearMeasure()
   }
 
+  // Share the existing displaced geometry. The contour pass follows the
+  // camera and masked cells without a second canvas, context or height grid.
+  setIsolines(on) {
+    if (!this.mesh) return
+    if (on && !this.contours) {
+      const material = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+        uniforms: { peak: { value: 1 } },
+        vertexShader: `
+          varying float height;
+          uniform float peak;
+          void main() {
+            height = position.y * 15.0 / peak;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }`,
+        fragmentShader: `
+          varying float height;
+          void main() {
+            float width = max(fwidth(height), 0.0001);
+            float d = abs(fract(height) - 0.5);
+            float alpha = (1.0 - smoothstep(0.0, width, d)) * (1.0 - smoothstep(0.3, 0.9, width));
+            gl_FragColor = vec4(0.38, 0.93, 1.0, alpha * 0.85);
+          }`,
+      })
+      this._ownedMaterials.add(material)
+      this.contours = new THREE.Mesh(this.mesh.geometry, material)
+      this.mesh.add(this.contours)
+    }
+    if (this.contours) this.contours.visible = on
+    this.invalidate()
+  }
+
   _applyMaterial() {
+    this.invalidate?.()
     const base = { rgb: this.matTexture, elevation: this.matElev, hybrid: this.matHybrid, wire: this.matWire }[this.colorMode] || this.matTexture
     this.matCurrent = this.slopeOn && this.matSlope ? this.matSlope : base
     if (!this.mesh) return
@@ -1235,6 +1278,7 @@ export class TerrainViewer {
       this.orbit.update()
       return
     }
+    cancelAnimationFrame(this.flightFrame)
     const p0 = this.camera.position.clone()
     const t0 = this.orbit.target.clone()
     const start = performance.now()
@@ -1246,9 +1290,9 @@ export class TerrainViewer {
       this.orbit.target.lerpVectors(t0, target, e)
       this.camera.lookAt(this.orbit.target)
       this.orbit.update()
-      if (k < 1) requestAnimationFrame(step)
+      if (k < 1) this.flightFrame = requestAnimationFrame(step)
     }
-    requestAnimationFrame(step)
+    this.flightFrame = requestAnimationFrame(step)
   }
 
   setPreset(name) {
@@ -1272,6 +1316,7 @@ export class TerrainViewer {
 
   // ---- auto flythrough tour (display motion; data untouched) ----
   startTour(speed = 1) {
+    this.invalidate?.()
     if (this.disposed || !this.mesh || this.mode === 'fly') return
     this.stopTour(true)
     this.tour = { angle: Math.atan2(this.camera.position.x - this.orbitTarget.x, this.camera.position.z - this.orbitTarget.z), speed }
@@ -1287,6 +1332,7 @@ export class TerrainViewer {
   }
 
   resumeTour() {
+    this.invalidate?.()
     if (this.tour) {
       this.tour.paused = false
       this.onTourChange?.(true)
@@ -1325,48 +1371,8 @@ export class TerrainViewer {
     return this.dom.toDataURL('image/png')
   }
 
-  _startFrameMonitor() {
-    if (this.frameMonitor) {
-      clearInterval(this.frameMonitor)
-      this.frameMonitor = null
-    }
-    if (this.tier === 'low') return
-    let frames = 0
-    let acc = 0
-    let last = performance.now()
-    const int = setInterval(() => {
-      const now = performance.now()
-      acc += now - last
-      last = now
-      frames++
-      if (frames >= 300) {
-        clearInterval(int)
-      }
-    }, 16)
-    setTimeout(() => {
-      clearInterval(int)
-      if (this.disposed) return
-      const elapsed = acc
-      const n = frames
-      if (n < 90) return
-      const avg = elapsed / n
-      if (this.transitioning) return
-      if (this.mode !== 'orbit' && this.mode !== 'fly') return
-      // Raise the threshold so a brief stall doesn't trigger demotion. Also
-      // we do not demote during the first 8s of a new DSM because tile
-      // upload / model warm-up can spike frame times temporarily.
-      if (avg > 60) this.onFpsDrop(avg)
-    }, 8200)
-  }
-
-  _loop() {
-    if (this.disposed) return
-    if (this.contextLost) {
-      requestAnimationFrame(() => this._loop())
-      return
-    }
-    requestAnimationFrame(() => this._loop())
-    const dt = Math.min(this.clock.getDelta(), 0.1)
+  draw(dt) {
+    if (this.contours) this.contours.material.uniforms.peak.value = Math.max(0.001, this.worldInfo.peakH * this.zScale)
     if (this.tour) this._tourTick(dt)
     else if (this.mode === 'orbit' && this.orbit.enabled) this.orbit.update()
     if (this.mode === 'fly' && this.fly.enabled) this.fly.update(dt)
@@ -1376,6 +1382,9 @@ export class TerrainViewer {
 
   dispose() {
     this.disposed = true
+    this.stopRendering()
+    this.listeners.abort()
+    this.sun.shadow.dispose()
     this.stopTour(true)
     if (this._revealRaf) {
       cancelAnimationFrame(this._revealRaf)
@@ -1392,14 +1401,19 @@ export class TerrainViewer {
     if (this._onContextLost) this.dom.removeEventListener('webglcontextlost', this._onContextLost)
     if (this._onContextRestored) this.dom.removeEventListener('webglcontextrestored', this._onContextRestored)
     window.removeEventListener('keydown', this._onKey)
-    if (this.frameMonitor) clearInterval(this.frameMonitor)
-    this.frameMonitor = null
+    cancelAnimationFrame(this.flightFrame)
+    cancelAnimationFrame(this.modeFrame)
+    cancelAnimationFrame(this.probeFrame)
+    this.measurePts = []
+    this._updateMeasureLine()
     this.fly.dispose()
     this.orbit.dispose()
     this._disposePriorResources()
     if (this.skyMesh && this.skyMesh.material) this.skyMesh.material.dispose()
+    this.skyMesh?.geometry.dispose()
     this.skyMesh = null
     this.renderer.dispose()
+    this.renderer.forceContextLoss()
     this.dom.remove()
   }
 }

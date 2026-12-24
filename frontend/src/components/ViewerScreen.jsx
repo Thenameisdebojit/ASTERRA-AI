@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useEffect, useRef, useState } from 'react'
 import { useApp } from '../store/useAppStore'
 import { dsmModeInfo } from '../utils/dsmMode'
 import { API_URL } from '../api/client'
@@ -10,7 +10,6 @@ import CameraDock from './CameraDock'
 import MetaHud from './MetaHud'
 import PresentationMode from './PresentationMode'
 import HudOverlays from './HudOverlays'
-import IsolineOverlay from './IsolineOverlay'
 import AnalysisPanel from '../panels/AnalysisPanel'
 import ValidationPanel from '../panels/ValidationPanel'
 import SettingsPanel from '../panels/SettingsPanel'
@@ -22,20 +21,18 @@ function HazardSceneBridge() {
   return null
 }
 
-const TIER_ORDER = ['low', 'medium', 'high']
-
 const SHORTCUTS = {
   'KeyO': () => ({ mode: 'orbit' }),
   'KeyF': () => ({ mode: 'fly' }),
-  'KeyH': () => ({ hillshade: true }),
-  'KeyS': () => ({ slopeView: true }),
-  'KeyC': () => 'colorMode',
-  'KeyI': () => ({ isolines: true }),
-  'KeyR': () => 'reset',
-  'KeyE': () => 'export',
-  'KeyA': () => 'assistant',
+  'KeyH': state => ({ hillshade: !state.hillshade }),
+  'KeyS': state => ({ slopeView: !state.slopeView }),
+  'KeyC': 'colorMode',
+  'KeyI': state => ({ isolines: !state.isolines }),
+  'KeyR': 'reset',
+  'KeyE': 'export',
+  'KeyA': 'assistant',
   'Escape': 'clearMeasure',
-  'Slash': () => 'shortcuts', // ? key
+  'Slash': 'shortcuts', // ? key
 }
 
 const SHORTCUT_LABELS = {
@@ -54,13 +51,11 @@ const SHORTCUT_LABELS = {
 
 export default function ViewerScreen() {
   const containerRef = useRef(null)
-  const viewerRef = useRef(null)
   const [api, setApi] = useState(null)
   const [showShortcuts, setShowShortcuts] = useState(false)
   const tier = useApp((s) => s.tier)
   const reduced = useApp((s) => s.reducedMotion)
   const themeArg = useApp((s) => s.theme)
-  const setThemeStore = useApp((s) => s.setTheme)
   const dsm = useApp((s) => s.dsm)
   const dsmLoadKey = dsm ? `${dsm.id ?? 'offline'}:${dsm.width ?? 0}x${dsm.height ?? 0}:${dsm.heights?.length ?? 0}` : null
   const viewer = useApp((s) => s.viewer)
@@ -68,18 +63,12 @@ export default function ViewerScreen() {
   const presentation = useApp((s) => s.presentation)
   const setPresentation = useApp((s) => s.setPresentation)
   const setViewer = useApp((s) => s.setViewer)
-  const setBanner = useApp((s) => s.setBanner)
-  const [zVal, setZVal] = useState(1.75)
-  // Twin-birth sequence: played once per reconstruction when the mesh first
-  // opens — splash, darkness emergence (engine), staged HUD reveal.
-  const [twinBorn, setTwinBorn] = useState(true)
-  const [birthSplash, setBirthSplash] = useState(false)
-  const birthShownRef = useRef(new Set())
+  const zVal = viewer.zScale
   // A completed GLB is the canonical structure-aware scene. Older jobs used
   // the dsm-terrain mode label even though their GLB was already valid, so
   // availability is based on the artifact contract instead of that label.
   const structAvail = !!(dsm && !dsm.offline && dsm.reconstruction?.has_glb && (dsm.reconstruction?.glb_url || dsm.glb_url))
-  const [structMode, setStructMode] = useState(false)
+  const [structMode, setStructMode] = useState(structAvail)
   const [structLayers, setStructLayers] = useState([])
   const [layersOpen, setLayersOpen] = useState(true)
   const [structError, setStructError] = useState(null)
@@ -87,7 +76,7 @@ export default function ViewerScreen() {
   const structContainerRef = useRef(null)
   const structApiRef = useRef(null)
   const [structApi, setStructApi] = useState(null)
-  const activeApi = structMode && structApi ? structApi : api
+  const activeApi = structMode ? structApi : api
 
   useEffect(() => {
     setStructMode(!!structAvail)
@@ -95,29 +84,15 @@ export default function ViewerScreen() {
     setStructError(null)
   }, [dsmLoadKey, structAvail])
 
-  useEffect(() => {
-    if (!dsmLoadKey) return
-    const fresh = !birthShownRef.current.has(dsmLoadKey)
-    if (fresh) birthShownRef.current.add(dsmLoadKey)
-    if (reduced || !fresh) {
-      setTwinBorn(true)
-      setBirthSplash(false)
-      return
-    }
-    setTwinBorn(false)
-    setBirthSplash(true)
-    const t1 = setTimeout(() => setTwinBorn(true), 500)
-    const t2 = setTimeout(() => setBirthSplash(false), 1700)
-    return () => {
-      clearTimeout(t1)
-      clearTimeout(t2)
-    }
-  }, [dsmLoadKey, reduced])
-
-  useEffect(() => {
+  // Dispose OrbitControls before React detaches its canvas. The controls
+  // look up their document with getRootNode() when removing key listeners.
+  useLayoutEffect(() => {
     if (!structMode || !structAvail || !structContainerRef.current || !dsm) return
     setStructError(null)
     const v = new StructureViewer(structContainerRef.current, {
+      tier: tier.resolved,
+      caps: TIER_CAPS[tier.resolved],
+      adaptive: !tier.override,
       legacyZUp: dsm.reconstruction?.coordinate_system !== 'Local Y-up mesh coordinates',
       gridW: dsm.width,
       gridH: dsm.height,
@@ -145,7 +120,7 @@ export default function ViewerScreen() {
       structApiRef.current = null
       setStructApi(null)
     }
-  }, [structMode, structAvail, dsmLoadKey])
+  }, [structMode, structAvail, dsmLoadKey, tier.resolved, tier.override])
 
   useEffect(() => {
     useApp.getState().setViewerApi(activeApi)
@@ -154,70 +129,55 @@ export default function ViewerScreen() {
     }
   }, [activeApi])
 
-  useEffect(() => {
-    if (!containerRef.current) return
-    const caps = TIER_CAPS[tier.resolved] || TIER_CAPS.high
-    const initialZScale = 1.75
+  useLayoutEffect(() => {
+    if (structMode || !containerRef.current) return
     const v = new TerrainViewer(containerRef.current, {
       tier: tier.resolved,
-      caps,
+      caps: TIER_CAPS[tier.resolved],
+      adaptive: !tier.override,
       reducedMotion: reduced,
-      revealedForJobId: useApp.getState().dsm?.id ?? null,
-      zScale: initialZScale,
-      onFpsDrop: (avg) => {
-        // Stability-first: do NOT auto-demote tier by disposing the viewer.
-        // A transient render stall is reported as a banner only; if the user
-        // wants a lower tier they can pick it explicitly in Settings.
-        setBanner(`Frame time ${avg.toFixed(0)} ms — viewer held at current tier. Choose a lower quality in Settings to reduce GPU load.`)
-        setTimeout(() => setBanner(null), 5000)
-      },
+      revealedForJobId: dsm?.id,
+      zScale: zVal,
     })
-    viewerRef.current = v
     setApi(v)
-    useApp.getState().setViewerApi(v)
     return () => {
       v.dispose()
-      viewerRef.current = null
-      useApp.getState().setViewerApi(null)
+      setApi(null)
     }
-  // We deliberately key this ONLY on tier.resolved. Z-scale, DSM, theme, etc.
-  // are applied through the methods exposed by the API; recreating the viewer
-  // is reserved for explicit tier changes.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tier.resolved])
+  }, [structMode, tier.resolved, tier.override, reduced])
 
   useEffect(() => {
     if (!api || !dsmLoadKey) return
     api.load(dsm)
+    api.setMode(useApp.getState().viewer.mode)
   }, [api, dsmLoadKey, dsm])
 
   useEffect(() => {
-    if (!api) return
-    api.setZScale(zVal)
-    structApiRef.current?.setDisplayScale?.(zVal)
-  }, [api, zVal])
+    if (!activeApi) return
+    const id = requestAnimationFrame(() => {
+      activeApi.setZScale?.(zVal, false)
+      activeApi.setDisplayScale?.(zVal)
+    })
+    return () => cancelAnimationFrame(id)
+  }, [activeApi, zVal])
 
   useEffect(() => {
-    if (!api || !dsm) return
-    api.setSlopeView(viewer.slopeView)
-    api.setHillshade(viewer.hillshade)
-    api.setColorMode?.(viewer.colorMode || 'rgb')
-  }, [api, viewer.slopeView, viewer.hillshade, viewer.colorMode, dsm])
+    if (!activeApi || !dsm) return
+    activeApi.setIsolines?.(viewer.isolines)
+    activeApi.setSlopeView(viewer.slopeView)
+    activeApi.setHillshade(viewer.hillshade)
+    activeApi.setColorMode?.(viewer.colorMode || 'rgb')
+  }, [activeApi, viewer.isolines, viewer.slopeView, viewer.hillshade, viewer.colorMode, dsm])
 
   useEffect(() => {
     api?.setTheme(themeArg)
     structApi?.setTheme?.(themeArg)
   }, [api, structApi, themeArg])
 
-  const onZChange = (v) => {
-    setZVal(v)
-    setViewer({ zScale: v })
-    api?.setZScale(v)
-    structApiRef.current?.setDisplayScale?.(v)
-  }
-
   useEffect(() => {
     const onKeyDown = (e) => {
+      if (document.querySelector('dialog[open]') || useApp.getState().assistantOpen) return
+      if (viewer.mode === 'fly' && ['KeyA', 'KeyS', 'KeyE'].includes(e.code)) return
       const activeElement = document.activeElement
       if (activeElement && (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA')) return
 
@@ -243,26 +203,9 @@ export default function ViewerScreen() {
         setViewer({ colorMode: next })
         activeApi?.setColorMode(next)
       } else if (typeof action === 'function') {
-        const patch = action()
-        if (patch === 'reset') {
-          activeApi?.resetView()
-        } else if (typeof patch === 'object') {
-          setViewer(patch)
-          Object.entries(patch).forEach(([k, v]) => {
-            if (k === 'mode') activeApi?.setMode(v)
-            else if (k === 'hillshade') activeApi?.setHillshade(v)
-            else if (k === 'slopeView') activeApi?.setSlopeView(v)
-            else if (k === 'isolines') activeApi?.setIsolines?.(v)
-          })
-        }
-      } else if (typeof action === 'object') {
-        setViewer(action)
-        Object.entries(action).forEach(([k, v]) => {
-          if (k === 'mode') activeApi?.setMode(v)
-          else if (k === 'hillshade') activeApi?.setHillshade(v)
-          else if (k === 'slopeView') activeApi?.setSlopeView(v)
-          else if (k === 'isolines') activeApi?.setIsolines?.(v)
-        })
+        const patch = action(viewer)
+        setViewer(patch)
+        if (patch.mode) activeApi?.setMode(patch.mode)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -270,6 +213,7 @@ export default function ViewerScreen() {
   }, [activeApi, viewer, showShortcuts])
 
   const openPanel = (name) => {
+    if (hazardOpen) useApp.getState().setHazard({ panelOpen: false })
     if (name && useApp.getState().assistantOpen) useApp.getState().setAssistantOpen(false)
     setViewer({ panelOpen: viewer.panelOpen === name ? null : name })
   }
@@ -288,7 +232,7 @@ export default function ViewerScreen() {
     : null
 
   return (
-    <div className={`viewer-root${twinBorn ? ' twin-born' : ''}${presentation ? ' presenting' : ''}`}>
+    <div className={`viewer-root${presentation ? ' presenting' : ''}`}>
       <div
         ref={containerRef}
         style={{ position: 'absolute', inset: 0, display: structMode ? 'none' : 'block' }}
@@ -297,23 +241,7 @@ export default function ViewerScreen() {
         ref={structContainerRef}
         style={{ position: 'absolute', inset: 0, display: structMode ? 'block' : 'none' }}
       />
-      {viewer.isolines && !structMode && <IsolineOverlay />}
-      {!reduced && dsmLoadKey && <div key={`twin-veil-${dsmLoadKey}`} className="twin-birth-veil" aria-hidden="true" />}
-      {birthSplash && (
-        <div className="twin-birth-splash" aria-hidden="true">
-          <div className="twin-birth-kicker">Mesh complete</div>
-          <div className="twin-birth-title">Digital twin ready</div>
-          <div className="twin-birth-meta mono">
-            {dsmModeLabel}
-            {dsm?.heights?.length ? ` · ${dsm.heights.length.toLocaleString('en-US')} vertices` : ''}
-          </div>
-        </div>
-      )}
-
       <div className="topbar">
-        <span className="wordmark">
-          Depth<span>Wizard</span>
-        </span>
         {dsm && (
           <>
             <span className="job-chip mono" title="Project job and surface mode">
@@ -322,11 +250,6 @@ export default function ViewerScreen() {
             <span className="hud-chip mono" title="Coordinate reference system">
               {mode.crs || 'LOCAL GRID'}
             </span>
-            {dsm.offline && (
-              <span className="offline-badge mono" title="Running in offline mode — client-side analysis">
-                ● OFFLINE
-              </span>
-            )}
           </>
         )}
         <span className="hud-chip mono view-chip" title="Current camera and scene view">
@@ -359,29 +282,16 @@ export default function ViewerScreen() {
             {engineModelShort} · {backendEngine.device === 'fallback' ? 'fallback' : backendEngine.device || '?'}
           </span>
         )}
-        <button
-          className="btn ghost"
-          onClick={() => setThemeStore(themeArg === 'light' ? 'dark' : 'light')}
-          aria-label={themeArg === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
-          title={themeArg === 'light' ? 'Dark theme' : 'Light theme'}
-        >
-          {themeArg === 'light' ? (
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
-              <path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z" />
-            </svg>
-          ) : (
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
-              <circle cx="8" cy="8" r="3.2" />
-              <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6 13 13M13 3l-1.4 1.4M4.4 11.6 3 13" />
-            </svg>
-          )}
-        </button>
+
         <button className={`btn ghost${viewer.panelOpen === 'analysis' ? ' active' : ''}`} onClick={() => openPanel('analysis')}>
           Analysis
         </button>
         <button
           className={`btn ghost${hazardOpen ? ' active' : ''}`}
-          onClick={() => useApp.getState().setHazard({ panelOpen: true })}
+          onClick={() => {
+            setViewer({ panelOpen: null })
+            useApp.getState().setHazard({ panelOpen: !hazardOpen })
+          }}
         >
           Hazards
         </button>
@@ -398,7 +308,7 @@ export default function ViewerScreen() {
 
       <LeftRail viewerApi={activeApi} />
 
-      <CameraDock viewerApi={activeApi} />
+      <CameraDock key={'camera-' + structMode + tier.resolved} viewerApi={activeApi} />
 
       <div className="display-stack" aria-label="Display controls">
         <div className="viewswitch" role="tablist" aria-label="Scene view">
@@ -438,7 +348,7 @@ export default function ViewerScreen() {
             max="10"
             step="0.05"
             value={zVal}
-            onChange={(e) => onZChange(parseFloat(e.target.value))}
+            onChange={(e) => setViewer({ zScale: parseFloat(e.target.value) })}
           />
           <span className="val">{zVal.toFixed(1)}×</span>
         </div>
@@ -479,7 +389,7 @@ export default function ViewerScreen() {
           onClose={() => setPickedId(null)}
         />
       )}
-      {structMode && structError && (
+      {structError && (
         <div className="job-error struct-error" role="alert">
           3D scene unavailable — {structError}. Terrain view still works.
         </div>
@@ -489,7 +399,7 @@ export default function ViewerScreen() {
         <MetaHud dsm={dsm} viewerApi={activeApi} />
       )}
 
-      <HudOverlays viewerApi={activeApi} />
+      <HudOverlays key={'hud-' + structMode + tier.resolved} viewerApi={activeApi} />
 
       {showShortcuts && (
         <div className="shortcuts-panel" role="dialog" aria-label="Keyboard shortcuts">

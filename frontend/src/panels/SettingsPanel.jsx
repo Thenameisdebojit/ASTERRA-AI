@@ -34,7 +34,6 @@ export default function SettingsPanel() {
       downloadBlob(`depthwizard_${dsm.id}.glb`, blob)
     } catch (err) {
       useApp.getState().setBanner(`Local 3D export failed — ${err?.message || 'unknown error'}`)
-      setTimeout(() => useApp.getState().setBanner(null), 6000)
     }
   }
 
@@ -77,7 +76,7 @@ export default function SettingsPanel() {
           ))}
         </div>
         <p className="mono" style={{ fontSize: 'var(--t-12)', color: 'var(--paper-dim)', marginTop: 10 }}>
-          daylight topo-paper vs surveyed-green night · viewer atmosphere follows
+          The theme also changes the scene lighting.
         </p>
       </div>
 
@@ -107,7 +106,7 @@ export default function SettingsPanel() {
           {TIER_CAPS[tier.resolved].meshSegments}px mesh
         </p>
         <p className="mono" style={{ fontSize: 'var(--t-12)', color: 'var(--paper-dim)', marginTop: 6 }}>
-          Auto-demotion is disabled for stability. The viewer does not dispose on transient frame stalls.
+          Auto reduces pixel density during sustained slow frames. Pick a fixed tier to keep the same resolution.
         </p>
       </div>
 

@@ -148,6 +148,7 @@ temp/
 # Generated visualizations
 *.png
 *.jpg
+!docs/screenshots/*.jpg
 *.jpeg
 *.webp
 !frontend/src/assets/*.webp

@@ -1,61 +1,48 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useApp } from './store/useAppStore'
-import { detectQualityTier, resolveTier, TIER_CAPS } from './quality/detectTier'
+import { detectQualityTier, resolveTier } from './quality/detectTier'
 import { api } from './api/client'
-import ContourFieldLayer from './components/ContourFieldLayer'
 import ErrorBoundary from './components/ErrorBoundary'
 import AppShell from './components/AppShell'
 import Hero from './components/Hero'
 import WorkflowSelect from './components/WorkflowSelect'
 import Uploader from './components/Uploader'
-import MapScreen from './components/map/MapScreen'
 import JobProgress from './components/JobProgress'
-import ViewerScreen from './components/ViewerScreen'
 import AssistantDock from './components/AssistantDock'
-import LoadingOverlay from './components/LoadingOverlay'
+import SciFiCursor from './components/SciFiCursor'
 
-function useSmallScreen() {
-  const [small, setSmall] = useState(window.innerWidth < 768)
-  useEffect(() => {
-    const fn = () => setSmall(window.innerWidth < 768)
-    window.addEventListener('resize', fn)
-    return () => window.removeEventListener('resize', fn)
-  }, [])
-  return small
-}
+const MapScreen = lazy(() => import('./components/map/MapScreen'))
+const ViewerScreen = lazy(() => import('./components/ViewerScreen'))
 
 export default function App() {
-  const screen = useApp((s) => s.screen)
-  const banner = useApp((s) => s.banner)
-  const setTier = useApp((s) => s.setTier)
-  const setReduced = useApp((s) => s.setReducedMotion)
-  const small = useSmallScreen()
-  const [ready, setReady] = useState(false)
+  const screen = useApp(s => s.screen)
+  const banner = useApp(s => s.banner)
 
   useEffect(() => {
-    let live = true
-    detectQualityTier().then((t) => {
-      if (!live) return
-      const override = localStorage.getItem('dw-tier-override')
-      const resolved = resolveTier(t.level, override)
-      setTier({ auto: t.level, override: override || null, resolved, reason: t.reason })
-      document.body.classList.toggle('no-idle-motion', resolved === 'low')
-      setReady(true)
-    })
+    const { setTier, setReducedMotion } = useApp.getState()
+    const { level, reason } = detectQualityTier()
+    let override = null
+    try { override = localStorage.getItem('dw-tier-override') } catch { /* private session */ }
+    setTier({ auto: level, override, resolved: resolveTier(level, override), reason })
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
-    setReduced(mq.matches)
-    const mqFn = (e) => setReduced(e.matches)
-    mq.addEventListener?.('change', mqFn)
+    const sync = () => setReducedMotion(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    const ctrl = new AbortController()
+    api.engineInfo(ctrl.signal).then(info => {
+      if (!ctrl.signal.aborted) useApp.setState({ backendUp: info.up, backendEngine: info.up ? info : null })
+    })
     return () => {
-      live = false
-      mq.removeEventListener?.('change', mqFn)
+      ctrl.abort()
+      mq.removeEventListener('change', sync)
     }
   }, [])
 
   useEffect(() => {
-    api.health().then((up) => useApp.setState({ backendUp: up }))
-    api.engineInfo().then((info) => useApp.setState({ backendEngine: info.up ? info : null }))
-  }, [])
+    if (!banner) return
+    const id = setTimeout(() => useApp.getState().setBanner(null), 6000)
+    return () => clearTimeout(id)
+  }, [banner])
 
   // SPA navigation: each screen starts at the top instead of inheriting the
   // previous screen's scroll position.
@@ -65,52 +52,22 @@ export default function App() {
 
   return (
     <>
-      <ContourFieldLayer />
-      {banner && (
-        <div className="banner" role="alert">
-          <span className="mono">!</span>
-          {banner}
-        </div>
-      )}
-      {!ready ? null : small ? (
-        <div className="size-notice">
-          <div className="box">
-            <span className="eyebrow">DepthWizard</span>
-            <h2>Larger screen required</h2>
-            <p>
-              The flythrough viewer needs at least 768 px of width for its flight controls. Open DepthWizard on a
-              laptop or desktop to explore terrain.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <>
-          <LoadingOverlay />
-          <ErrorBoundary>
-          <AppShell>
-          <div className="app-content">
+      <div className="boot-scanbar" aria-hidden="true" />
+      {banner && <div className="banner" role="alert">{banner}</div>}
+      <ErrorBoundary key={screen}>
+        <AppShell>
+          <Suspense fallback={<div className="route-loading" role="status">{screen === 'map' ? 'Opening map…' : 'Preparing 3D viewer…'}</div>}>
             {screen === 'hero' && <Hero />}
             {screen === 'workflow' && <WorkflowSelect />}
-            {screen === 'upload' && (
-              <div className="asterra-screen">
-                <div className="asterra-crumb"><span className="live">● MISSION 01</span><span>/</span><span>SOURCE INGEST</span><span>/</span><span>GEOTIFF · GCP · RELATIVE</span></div>
-                <Uploader />
-              </div>
-            )}
+            {screen === 'upload' && <Uploader />}
             {screen === 'map' && <MapScreen />}
-            {screen === 'progress' && (
-              <div className="asterra-screen">
-                <div className="asterra-crumb"><span className="live">● MISSION 02</span><span>/</span><span>RECONSTRUCTION</span><span>/</span><span>DEPTH · CALIBRATE · MESH</span></div>
-                <JobProgress />
-              </div>
-            )}
+            {screen === 'progress' && <JobProgress />}
             {screen === 'viewer' && <ViewerScreen />}
-          </div>
-          </AppShell>
-          </ErrorBoundary>
-          <AssistantDock />
-        </>
-      )}
+          </Suspense>
+        </AppShell>
+      </ErrorBoundary>
+      <AssistantDock />
+      <SciFiCursor />
     </>
   )
 }

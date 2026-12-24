@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRequest } from '../../api/useRequest'
+import { useEffect, useState } from 'react'
 import { useApp } from '../../store/useAppStore'
 import { hazardApi } from '../../utils/hazard'
 
@@ -12,12 +13,20 @@ export default function LandslideScenario() {
   const [sev, setSev] = useState('medium')
   const busy = status === 'running'
 
+  const beginRequest = useRequest()
+  useEffect(() => () => {
+    if (useApp.getState().hazard.status === 'running') setHazard({ status: 'idle' })
+  }, [setHazard])
+
   async function run() {
+    const signal = beginRequest()
     setHazard({ status: 'running', error: null })
     try {
-      const res = await hazardApi.simulate(dsm.id, 'landslide', { severity: sev })
+      const res = await hazardApi.simulate(dsm.id, 'landslide', { severity: sev }, undefined, signal)
+      if (signal.aborted) return
       setHazard({ status: 'complete', result: res, animT: 0, showSimulated: true, error: null })
     } catch (err) {
+      if (signal.aborted) return
       setHazard({ status: 'error', error: err.message })
     }
   }

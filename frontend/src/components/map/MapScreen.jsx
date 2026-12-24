@@ -9,6 +9,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 
 maplibregl.setWorkerUrl(workerUrl)
+import { TIER_CAPS } from '../../quality/detectTier'
 import { useApp } from '../../store/useAppStore'
 import { aoiMetrics, formatArea } from '../../utils/aoi'
 import { BASEMAPS } from './basemaps'
@@ -36,8 +37,8 @@ function aoiFeature(aoi) {
 
 function paintAoiScene(map, locked) {
   try {
-    map.setPaintProperty(`${AOI_SRC}-line`, 'line-color', locked ? '#4fd9c4' : '#38bdf8')
-    map.setPaintProperty(`${AOI_SRC}-line`, 'line-width', locked ? 3 : 2)
+    map.setPaintProperty(`${AOI_SRC}-line`, 'line-color', locked ? '#ff5c28' : '#ffffff')
+    map.setPaintProperty(`${AOI_SRC}-line`, 'line-width', locked ? 2.5 : 2)
   } catch { /* style mid-swap */ }
 }
 
@@ -58,19 +59,19 @@ function addPinLayers(map) {
   map.addSource(PIN_SRC, { type: 'geojson', data: pinFeature(null) })
   map.addLayer({
     id: `${PIN_SRC}-halo`, type: 'circle', source: PIN_SRC,
-    paint: { 'circle-radius': 14, 'circle-color': '#4fd9c4', 'circle-opacity': 0.22, 'circle-stroke-width': 0 },
+    paint: { 'circle-radius': 14, 'circle-color': '#ff5c28', 'circle-opacity': 0.24, 'circle-stroke-width': 0 },
   })
   map.addLayer({
     id: `${PIN_SRC}-dot`, type: 'circle', source: PIN_SRC,
-    paint: { 'circle-radius': 5, 'circle-color': '#4fd9c4', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
+    paint: { 'circle-radius': 5, 'circle-color': '#ff5c28', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
   })
 }
 
 function addAoiLayers(map) {
   if (map.getSource(AOI_SRC)) return
   map.addSource(AOI_SRC, { type: 'geojson', data: aoiFeature(null) })
-  map.addLayer({ id: `${AOI_SRC}-fill`, type: 'fill', source: AOI_SRC, paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.18 } })
-  map.addLayer({ id: `${AOI_SRC}-line`, type: 'line', source: AOI_SRC, paint: { 'line-color': '#38bdf8', 'line-width': 2 } })
+  map.addLayer({ id: `${AOI_SRC}-fill`, type: 'fill', source: AOI_SRC, paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.12 } })
+  map.addLayer({ id: `${AOI_SRC}-line`, type: 'line', source: AOI_SRC, paint: { 'line-color': '#ffffff', 'line-width': 2 } })
 }
 
 export default function MapScreen() {
@@ -84,6 +85,7 @@ export default function MapScreen() {
   const mapJob = useApp((s) => s.mapJob)
   const [drawArmed, setDrawArmed] = useState(false)
   const [ready, setReady] = useState(false)
+  const hasResult = useApp(s => !!s.dsm)
   const [mapError, setMapError] = useState(null)
   const [pin, setPin] = useState(null)
   const leaving = useApp((s) => s.mapLeaving)
@@ -107,6 +109,7 @@ export default function MapScreen() {
     try {
       map = new maplibregl.Map({
         container: wrapRef.current,
+        pixelRatio: Math.min(window.devicePixelRatio || 1, TIER_CAPS[useApp.getState().tier.resolved].dprCap),
         style: BASEMAPS[st.basemap]?.style || BASEMAPS.satellite.style,
         center: (!isNaN(lon) && !isNaN(lat)) ? [lon, lat] : st.center,
         zoom: !isNaN(zoom) ? zoom : st.zoom,
@@ -140,15 +143,18 @@ export default function MapScreen() {
       setReady(true)
       window.__dwMapReady = true
     }
+    map.on('sourcedata', e => {
+      if (e.tile?.state === 'loaded') setMapError(null)
+    })
     map.on('load', boot)
     map.on('idle', boot)
     map.on('moveend', () => {
       const c = map.getCenter()
       useApp.getState().setMap({ center: [r6(c.lng), r6(c.lat)], zoom: Math.round(map.getZoom() * 100) / 100 })
     })
-    map.on('error', (e) => {
+    map.on('error', () => {
       // Tile/network failures must not kill the workflow; the AOI + backend path stays usable.
-      if (!mapRef.current) setMapError(`Map error — ${e?.error?.message || 'failed to load'}`)
+      if (mapRef.current) setMapError('Some map tiles are unavailable. Check the connection or choose another basemap.')
     })
     return () => {
       window.__dwMapReady = false
@@ -159,18 +165,23 @@ export default function MapScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const currentStyle = useRef(mapState.basemap)
   // Basemap switching (re-add AOI + pin overlays after style swap).
   useEffect(() => {
     const map = mapRef.current
     if (!map || !ready) return
-    map.setStyle(BASEMAPS[mapState.basemap]?.style || BASEMAPS.satellite.style)
-    map.once('styledata', () => {
+    if (currentStyle.current === mapState.basemap) return
+    currentStyle.current = mapState.basemap
+    const restore = () => {
       addAoiLayers(map)
       map.getSource(AOI_SRC)?.setData(aoiFeature(aoiRef.current))
       paintAoiScene(map, !!(aoiRef.current && useApp.getState().map.imagery?.selectedId))
       addPinLayers(map)
       map.getSource(PIN_SRC)?.setData(pinFeature(pinRef.current))
-    })
+    }
+    map.once('styledata', restore)
+    map.setStyle(BASEMAPS[mapState.basemap]?.style || BASEMAPS.satellite.style)
+    return () => map.off('styledata', restore)
   }, [mapState.basemap, ready])
 
   // AOI overlay sync. The rectangle turns teal once a reconstruction scene
@@ -207,11 +218,17 @@ export default function MapScreen() {
         {
           padding: 50,
           duration: useApp.getState().reducedMotion ? 100 : 1600,
-          essential: true,
+          essential: false,
           maxZoom: 17,
         },
       )
     } catch { /* decorative; navigation still commits */ }
+    return () => {
+      if (mapRef.current !== map) return
+      map.dragPan.enable()
+      map.scrollZoom.enable()
+      paintAoiScene(map, !!useApp.getState().map.imagery?.selectedId)
+    }
   }, [ready, leaving])
 
   // Leaving is a transient map-screen state: always reset on unmount so a
@@ -219,23 +236,6 @@ export default function MapScreen() {
   useEffect(() => () => {
     useApp.getState().setMapLeaving(false)
   }, [])
-
-  // AOI emphasis: a slow, subtle pulse keeps the selected rectangle as the
-  // visual focus without shouting. Disabled under reduced motion. Paused
-  // during the departure lock so the two never fight over the boundary.
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map || !ready || !mapState.aoi || leaving) return
-    if (useApp.getState().reducedMotion) return
-    let hi = false
-    const id = setInterval(() => {
-      hi = !hi
-      try {
-        map.setPaintProperty(`${AOI_SRC}-fill`, 'fill-opacity', hi ? 0.26 : 0.15)
-      } catch { /* style swapped mid-tick */ }
-    }, 700)
-    return () => clearInterval(id)
-  }, [ready, mapState.aoi, leaving])
 
   // Phase 11: hazard overlay — canonical backend polygons, map-CRS only.
   const hazardResult = useApp((s) => s.hazard.result)
@@ -262,8 +262,11 @@ export default function MapScreen() {
     }
     if (map.isStyleLoaded()) add()
     else map.once('styledata', add)
-    return kill
-  }, [hazardResult, ready])
+    return () => {
+      map.off('styledata', add)
+      if (mapRef.current === map) kill()
+    }
+  }, [hazardResult, ready, mapState.basemap])
 
   const armedRef = useRef(false)
   armedRef.current = drawArmed
@@ -282,7 +285,13 @@ export default function MapScreen() {
       drawRef.current.start = [e.clientX - r.left, e.clientY - r.top]
       drawRef.current.active = true
     }
+    let drawFrame
     const onMove = (e) => {
+      if (!drawRef.current?.active) return
+      cancelAnimationFrame(drawFrame)
+      drawFrame = requestAnimationFrame(() => drawPreview(e))
+    }
+    const drawPreview = (e) => {
       const d = drawRef.current
       if (!d?.active) return
       const r = canvas.getBoundingClientRect()
@@ -319,7 +328,7 @@ export default function MapScreen() {
       try {
         map.fitBounds(
           [[Math.min(p0.lng, p1.lng), Math.min(p0.lat, p1.lat)], [Math.max(p0.lng, p1.lng), Math.max(p0.lat, p1.lat)]],
-          { padding: 90, duration: 1200, essential: true, maxZoom: 16 },
+          { padding: 90, duration: useApp.getState().reducedMotion ? 0 : 650, essential: false, maxZoom: 16 },
         )
       } catch { /* reframe is decorative; the AOI itself is already stored */ }
     }
@@ -327,6 +336,7 @@ export default function MapScreen() {
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', endDraw)
     return () => {
+      cancelAnimationFrame(drawFrame)
       canvas.removeEventListener('mousedown', startDraw)
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', endDraw)
@@ -341,16 +351,16 @@ export default function MapScreen() {
       map.fitBounds([[bbox.west, bbox.south], [bbox.east, bbox.north]], {
         padding: 60,
         maxZoom: 15,
-        duration: 2200,
-        essential: true,
+        duration: useApp.getState().reducedMotion ? 0 : 650,
+        essential: false,
       })
     } else {
       map.flyTo({
         center: [lon, lat],
         zoom: Math.max(map.getZoom(), 13),
-        duration: 2200,
+        duration: useApp.getState().reducedMotion ? 0 : 650,
         curve: 1.4,
-        essential: true,
+        essential: false,
       })
     }
     setPin({
@@ -363,7 +373,7 @@ export default function MapScreen() {
   return (
     <section className="screen map-screen">
       <header className="map-topbar">
-        <button type="button" className="map-ghost" onClick={() => setScreen('hero')}>← ASTERRA</button>
+        <button type="button" className="map-ghost" onClick={() => setScreen('workflow')}>← Workflows</button>
         <LocationSearch onGo={goTo} />
         <div className="map-basemaps" role="group" aria-label="Basemap">
           {Object.entries(BASEMAPS).map(([key, b]) => (
@@ -421,7 +431,7 @@ export default function MapScreen() {
           <AOIInfoPanel />
           <ImagerySelector />
           <ReconstructionButton />
-          {mapJob && (
+          {mapJob && hasResult && (
             <div className="map-panel-block">
               <h3>Recent map reconstruction</h3>
               <dl className="map-facts">

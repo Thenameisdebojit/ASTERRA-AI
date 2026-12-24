@@ -13,24 +13,20 @@ export default function HudOverlays({ viewerApi }) {
 
   useEffect(() => {
     if (!viewerApi) return
+    let timer
     viewerApi.onProbe = (p) => setProbe(p)
     viewerApi.onMeasure = (m) => setMeasure(m)
     viewerApi.onFlyLock = (locked) => setFlyLocked(locked)
     viewerApi.onRevealProgress = (count, done) => {
       if (done) {
-        setTimeout(() => setRevealCount(null), 900)
+        clearTimeout(timer)
+        timer = setTimeout(() => setRevealCount(null), 900)
         setRevealCount(count)
       } else {
         setRevealCount(count)
       }
     }
-  }, [viewerApi])
-
-  useEffect(() => {
-    let raf
-    const loop = () => {
-      raf = requestAnimationFrame(loop)
-      if (!viewerApi) return
+    viewerApi.onFrame = () => {
       const o = viewerApi.getOrientation()
       setOrient((prev) => (Math.abs(prev.heading - o.heading) > 0.4 || Math.abs(prev.speed - o.speed) > 0.3 ? o : prev))
       if (typeof viewerApi.getScaleBar === 'function') {
@@ -38,8 +34,12 @@ export default function HudOverlays({ viewerApi }) {
         setScale((prev) => (sb?.label !== prev?.label || Math.abs((sb?.px || 0) - (prev?.px || 0)) > 2 ? sb : prev))
       }
     }
-    raf = requestAnimationFrame(loop)
-    return () => cancelAnimationFrame(raf)
+    viewerApi.invalidate()
+    return () => {
+      clearTimeout(timer)
+      viewerApi.onFrame = null
+      viewerApi.onProbe = viewerApi.onMeasure = viewerApi.onFlyLock = viewerApi.onRevealProgress = () => {}
+    }
   }, [viewerApi])
 
   const dsmMeta = dsm?.metadata || null

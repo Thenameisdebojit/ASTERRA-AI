@@ -15,11 +15,13 @@ function fmtRange(v, unit) {
  * render as em-dashes, never invented.
  */
 export default function MetaHud({ dsm, viewerApi }) {
-  const [, setTick] = useState(0)
+  const [cam, setCam] = useState('—')
 
   useEffect(() => {
     if (!viewerApi) return
-    const id = setInterval(() => setTick((t) => t + 1), 1500)
+    const update = () => setCam(viewerApi.getCamRange?.()?.label || '—')
+    update()
+    const id = setInterval(update, 1500)
     return () => clearInterval(id)
   }, [viewerApi])
 
@@ -53,15 +55,9 @@ export default function MetaHud({ dsm, viewerApi }) {
     /* mapping unavailable before first load */
   }
 
-  let cam = '—'
-  try {
-    cam = viewerApi?.getCamRange?.()?.label || '—'
-  } catch {
-    /* camera not ready */
-  }
-
   return (
-    <div className="meta-hud mono" aria-label="Dataset metadata">
+    <details className="meta-hud mono">
+      <summary>Dataset details</summary>
       <div className="meta-row">
         <span>DATASET</span><b>{dsm.id || '—'}</b>
       </div>
@@ -88,7 +84,7 @@ export default function MetaHud({ dsm, viewerApi }) {
             : 'Metric calibration unavailable — values are NOT physical meters'}
         </div>
       )}
-    </div>
+    </details>
   )
 }
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { parseLocationInput, searchPlaces } from '../../utils/aoi'
 
 // Accepts "lat, lon" or "lon, lat" style pairs; used only to give a precise
@@ -22,6 +22,9 @@ export default function LocationSearch({ onGo }) {
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
 
+  const request = useRef(null)
+  useEffect(() => () => request.current?.abort(), [])
+
   async function submit(e) {
     e?.preventDefault()
     setError(null)
@@ -44,15 +47,19 @@ export default function LocationSearch({ onGo }) {
       onGo({ lat: parsed.lat, lon: parsed.lon, bbox: null, name: null })
       return
     }
+    request.current?.abort()
+    const ctrl = new AbortController()
+    request.current = ctrl
     setBusy(true)
     try {
-      const places = await searchPlaces(parsed.q)
+      const places = await searchPlaces(parsed.q, 5, ctrl.signal)
+      if (ctrl.signal.aborted) return
       setResults(places)
       if (!places.length) setError(`No matching place found for “${parsed.q}”.`)
     } catch (err) {
-      setError(`Search failed — ${err.message}`)
+      if (!ctrl.signal.aborted) setError(`Search failed — ${err.message}`)
     } finally {
-      setBusy(false)
+      if (!ctrl.signal.aborted) setBusy(false)
     }
   }
 

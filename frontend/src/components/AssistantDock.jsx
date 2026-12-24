@@ -33,19 +33,19 @@ export default function AssistantDock() {
   const setOpen = useApp((s) => s.setAssistantOpen)
   const transcript = useApp((s) => s.transcript)
   const pushMessage = useApp((s) => s.pushMessage)
-  const updateLastMessage = useApp((s) => s.updateLastMessage)
   const clearTranscript = useApp((s) => s.clearTranscript)
   const backendUp = useApp((s) => s.backendUp)
   const screen = useApp((s) => s.screen)
-  const reduced = useApp((s) => s.reducedMotion)
 
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
+  const pending = useRef(null)
   const listRef = useRef(null)
   const inputRef = useRef(null)
 
   useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 280)
+    if (open) inputRef.current?.focus()
+    return () => pending.current?.abort()
   }, [open])
 
   useEffect(() => {
@@ -60,7 +60,7 @@ export default function AssistantDock() {
   useEffect(() => {
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [transcript, busy])
+  }, [transcript, busy, open])
 
   const send = async (raw) => {
     const text = (raw ?? draft).trim()
@@ -68,39 +68,24 @@ export default function AssistantDock() {
     setDraft('')
     pushMessage({ role: 'you', text, t: stamp() })
     setBusy(true)
+    const ctrl = new AbortController()
+    pending.current = ctrl
     let reply
     try {
-      reply = await getAssistantReply(text)
+      reply = await getAssistantReply(text, ctrl.signal)
     } catch {
       reply = 'That query hit a snag locally — try rephrasing.'
     }
-    pushMessage({ role: 'dw', text: '', t: stamp() })
-    if (reduced) {
-      updateLastMessage(reply)
-    } else {
-      const step = Math.max(2, Math.round(reply.length / 90))
-      for (let i = step; i <= reply.length; i += step) {
-        updateLastMessage(reply.slice(0, i))
-        await new Promise((r) => setTimeout(r, 12))
-      }
-      updateLastMessage(reply)
-    }
+    if (!ctrl.signal.aborted && useApp.getState().transcript.length) pushMessage({ role: 'dw', text: reply, t: stamp() })
     setBusy(false)
   }
 
   const suggestions = SUGGESTIONS[screen] || []
   const showChips = suggestions.length > 0 && transcript.length < 3
 
+  if (!open) return null
   return (
     <>
-      <button
-        className={`assistant-handle${open ? ' hidden' : ''}`}
-        onClick={() => setOpen(true)}
-        aria-label="Open field assistant"
-      >
-        Ask ◂
-      </button>
-
       <aside className={`assistant-dock${open ? ' open' : ''}`} aria-hidden={!open} aria-label="Field assistant">
         <div className="panel-inner" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
           <div className="panel-head">
@@ -108,7 +93,7 @@ export default function AssistantDock() {
             <span className={`assistant-status mono${backendUp ? '' : ' local'}`}>
               {backendUp === null ? '…' : backendUp ? 'GEOSPATIAL AI' : 'LOCAL'}
             </span>
-            <button className="btn ghost" onClick={clearTranscript} aria-label="Clear conversation" title="Clear">
+            <button className="btn ghost" onClick={() => { pending.current?.abort(); clearTranscript() }} aria-label="Clear conversation" title="Clear">
               ⟲
             </button>
             <button className="panel-close" onClick={() => setOpen(false)} aria-label="Close assistant">
@@ -171,7 +156,7 @@ export default function AssistantDock() {
           >
             <textarea
               ref={inputRef}
-              rows={1}
+              rows={1} maxLength={4000}
               value={draft}
               placeholder={screen === 'viewer' ? 'Command the terrain…' : 'Ask about the scene…'}
               onChange={(e) => {

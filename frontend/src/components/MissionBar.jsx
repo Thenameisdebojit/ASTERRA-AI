@@ -31,8 +31,8 @@ export default function MissionBar() {
     ? true
     : screen === 'upload'
       ? false
-      : !!(aoi || mapJob || (dsm && dsm.source?.type === 'map'))
-  const originLabel = fromMap ? 'Map' : 'Ingest'
+      : !!(mapJob || (dsm && dsm.source?.type === 'map'))
+  const originLabel = job.sample ? 'Demo' : fromMap ? 'Map' : 'Ingest'
 
   const originDone = fromMap
     ? !!((aoi && sel) || mapJob || (dsm && dsm.source?.type === 'map'))
@@ -85,7 +85,7 @@ export default function MissionBar() {
           const m = aoiMetrics(a.north, a.south, a.east, a.west)
           return `${f4(m.centerLat)}, ${f4(m.centerLon)} · ${formatArea(m.areaKm2)}`
         })()
-      : 'uploaded image'
+      : dsm.sample ? 'sample city' : 'uploaded image'
     context = `Twin · ${what} · ${mode.isMetric ? 'metric DSM' : 'relative surface'} · ${dsm.id || ''}`.trim()
   }
 

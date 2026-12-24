@@ -31,9 +31,9 @@ export default function HazardPanel() {
       ) : quakeMode ? (
         <EarthquakeScenario />
       ) : coastal ? (
-        <CoastalScenario />
+        <CoastalScenario key={hazard.generation} />
       ) : (
-        <LandslideScenario />
+        <LandslideScenario key={hazard.generation} />
       )}
       <label className="hz-layers" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <input
